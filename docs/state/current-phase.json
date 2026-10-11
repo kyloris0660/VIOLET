@@ -6,8 +6,7 @@
   "branch": "codex/production-pixiv-a2",
   "pr_number": 153,
   "draft": false,
-  "candidate_head": "f202d3dd1a6dafc77a431efa56c484dba09a7dab",
-  "non_e2e_candidate_head": "acc28adfb106ebafcfa0034607936e6da975af80",
+  "candidate_head": "8a717bd86ae9ffea199e95e3c2d78dc576bb3e2c",
   "accepted_mainline_base": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
   "previous_phase": "PRODUCTION-IMPORT-RECOVERY",
   "previous_phase_pr_number": 152,
@@ -30,7 +29,7 @@
     "legacy_main_documentation_check": "a1_live_branch",
     "legacy_permission_fields": "原执行代理阶段字段保留；不否定39号已接受、已合并及发布对齐授权，也不授予再次merge或推main权限。"
   },
-  "current_status": "PRODUCTION_PIXIV_A2_CLEANUP_BOUNDED_FIX_ACTIVE",
+  "current_status": "PRODUCTION_PIXIV_A2_BOUNDED_ROUND_FROZEN_PENDING_LEAD_REVIEW",
   "target_met": false,
   "safe_to_merge": false,
   "route_approved": false,
@@ -64,9 +63,13 @@
     "主清理同范围NTFS实际分配下降662970786864字节；178个其他验证目标再删2795698552逻辑字节，36个旧PG验证库合计50238332856逻辑字节已删除。",
     "已落实现有AGENTS/runbook及单一A2计划/路线/状态；旧事实按afc8c537同路径Git与已审核包引用。",
     "又删除4个原始输入逐字节匹配的旧SV1验证目录及已交付旧99.6MB包，共994934545逻辑字节；原始版本不匹配的两份114MB材料拒绝删除，明确列入待裁决。",
-    "开发受影响文档/差量规则17通过；原Windows长路径测试夹具失败已原样保存，仅对该临时Git夹具启用core.longpaths，未改系统/生产Git配置。"
+    "开发受影响文档/差量规则17通过；原Windows长路径测试夹具失败已原样保存，仅对该临时Git夹具启用core.longpaths，未改系统/生产Git配置。",
+    "本轮唯一业务冻结8a717bd86ae9ffea199e95e3c2d78dc576bb3e2c已完成；进入冻结源码focused验证，不开展新范围修复。",
+    "冻结8a717bd正式focused 16 passed；真实PG/API 37 passed、1来源文本一致性failed，无skip/error/warning；未用正式集中修正额度，范围外问题停止修复交Lead。",
+    "交付只读生产核对：20张保护表行集合和run集合完全一致，38114媒体/66572支持行；profile、anchor、费用账本和无关debug.log字节不变。",
+    "当前测试fixture库OID13179406无会话精确DROP（32653839逻辑字节）；独立Redis PID48976/16379经SHUTDOWN NOSAVE退出，无残留监听器。"
   ],
-  "next_required_checkpoint": "完成本轮清理、两处修复、focused/真实隔离PG/API、单ZIP和一次feature交付后停止，等待Lead复审。",
+  "next_required_checkpoint": "交付单ZIP并清除当轮资源后停止，等待Lead复审本轮候选、来源检索反例和剩余清理疑点，由Owner/Lead明确下一轮；不自主续修或生产推进。",
   "durable_links": [
     {
       "label": "A2实施方案",
@@ -320,10 +323,10 @@
       "operator": "执行代理依据项目所有者授权完成"
     }
   ],
-  "updated_at": "2026-10-11T13:59:21.612200+00:00",
+  "updated_at": "2026-10-11T14:33:47.6120018Z",
   "production_candidate_head": "44db0da0c1df2fe38434cacc57308f2c0e33ec0f",
   "result_path": "docs/reports/production-pixiv-a2-summary.json",
-  "active_blocker": "已授权#117/#118机制开发9通过；新增来源文本一致性反例：无Redis相册MoonGarden为空、普通搜索{1,2}。保持严格失败并交Lead，不扩展检索修复。完整副本/质量/生产18门均待下一轮明确授权。",
+  "active_blocker": "正式focused 16通过；真实PG/API 37通过1失败。相册无Redis的MoonGarden来源文本查询为空而普通搜索为{1,2}，严格反例交Lead裁决，未扩展修复。已确认大额旧验证集合已删；其余混合原始输入、未知恢复库和两份hash不一致材料逐路径列为分类疑点。完整新鲜副本、质量与生产18门仍须下一轮明确授权。",
   "execution_round": {
     "owner_task": "VIOLET-A2-清理与有界修复执行任务-20261011.md",
     "lead_decision": "VIOLET-A2-阶段复审与下一轮裁决-20261011.md",
@@ -338,13 +341,15 @@
       "delivery": 1,
       "polling": false
     },
-    "cleanup": "confirmed_main_and_secondary_scopes_deleted_explicit_unknowns_retained",
-    "bounded_fixes": "implementation_done_development_mechanisms_9_passed_source_text_gate_failed",
-    "focused_validation": "formal_frozen_validation_pending",
+    "cleanup": "partial_confirmed_large_scopes_deleted_remaining_original_input_classification_pending",
+    "bounded_fixes": "cache_epoch_and_shared_lock_passed_source_text_api_owner_gate_failed",
+    "focused_validation": "executed_on_8a717bd_53_passed_1_failed_0_skipped_0_errors_0_warnings",
     "formal_correction_allowance": 1,
     "stop_after_delivery": true,
     "formal_corrections_used": 0,
-    "governance_rules_applied": true
+    "governance_rules_applied": true,
+    "delivery_binding": "one_necessary_document_projection_child_and_one_standard_zip_bound_by_external_delivery_receipt",
+    "current_test_resources": "new_fixture_oid13179406_dropped_redis16379_shutdown_files_removed_after_pack_verification"
   },
   "historical_state_reference": {
     "head": "afc8c537150b42b6656e67f0dbc65d9c32a72f67",
@@ -360,5 +365,11 @@
     "provider_calls_this_round": 0,
     "full_graph_recomputed_this_round": false,
     "original_attempt_lifetime_preserved": true
+  },
+  "historical_non_e2e_candidate_head": "acc28adfb106ebafcfa0034607936e6da975af80",
+  "historical_full_result_projection": {
+    "path": "docs/reports/production-pixiv-a2-summary.json",
+    "actual_candidate_head": "f202d3dd1a6dafc77a431efa56c484dba09a7dab",
+    "current_full_acceptance_claimed": false
   }
 }

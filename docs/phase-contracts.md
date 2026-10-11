@@ -89,7 +89,7 @@ outside the automated contract.
 恢复、原库 API 与启动器证据；公开摘要为脱敏投影。项目负责人复审与合并
 权限始终独立，不能使用旧副本契约替代原库验收。
 
-当前阶段为 **PRODUCTION-PIXIV-A1**：执行代理依据项目所有者授权完成生产 Pixiv
+以下为 **PRODUCTION-PIXIV-A1 历史阶段契约**：执行代理依据项目所有者授权完成生产 Pixiv
 接入与原库验收；PR #150 已合并。历史 PX 的限制和证据仅描述其原阶段。
 A1 方案见 `docs/plans/production-pixiv-a1.md`；项目负责人复审尚未完成。
 本阶段不执行 A2/A3，不授权 merge、main push 或额外 reviewer。
@@ -740,6 +740,6 @@ answer. Legacy ambiguity, foreign input, invalid debit and missing original
 answers cannot become a paid plan. This does not admit the 9543 real upstream
 role-source gaps or grant out-of-scope role repair authority.
 
-最新116线程完整原评论已逐项对账。第115条所称8be62df2不是实际PR HEAD；实际880dd80与B15的merge-base为B15，原始Git对象及未改原生续接门禁通过，在实际交付未复现。原意见保留、未resolve，不虚构新增pytest或当前生产验收。历史final3要求37项；当前final5要求全新解压及38项标准库离线重算，只有外部最终收据可确认实测通过。
+历史116线程原评论曾逐项对账。第115条所称8be62df2不是当时实际PR HEAD；880dd80与B15的merge-base为B15，原始Git对象及未改原生续接门禁通过，在当时交付未复现。原意见保留、未resolve，不虚构新增pytest或生产验收。历史final3要求37项；当时final5要求全新解压及38项标准库离线重算，仅当时外部收据确认实测；不覆盖2026-10-11标准压缩/一次流式核验边界。
 
-当前116线程完整原评论已对账。第116所称7cd58a0e不是实际PR HEAD，dca84bb仍以B15为祖先，原生门禁已实际通过；原意见及发布首拒均保留，不虚构新的pytest或生产验收。本检查点仅文档变化，依据已登记续接契约基于冻结HEAD；没有再推送同类文档提交。当前38项单包以最终外部收据确认。
+历史116线程原评论曾对账。第116所称7cd58a0e不是当时实际PR HEAD，dca84bb仍以B15为祖先，原生门禁当时通过；原意见及发布首拒保留，不虚构新pytest或生产验收。该历史检查点仅文档变化，依据当时登记续接契约和冻结HEAD；历史38项单包只按其外部收据引用，不能标为本轮新候选验收。

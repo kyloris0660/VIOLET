@@ -4,9 +4,9 @@
 
 当前状态以 docs/state/current-phase.json 为准。
 
-- 阶段：`PRODUCTION-PIXIV-A2`；状态：`PRODUCTION_PIXIV_A2_CLEANUP_BOUNDED_FIX_ACTIVE`。
+- 阶段：`PRODUCTION-PIXIV-A2`；状态：`PRODUCTION_PIXIV_A2_BOUNDED_ROUND_FROZEN_PENDING_LEAD_REVIEW`。
 - 分支：`codex/production-pixiv-a2`；PR：`153`。
-- 业务候选：`f202d3dd1a6dafc77a431efa56c484dba09a7dab`；A2三个标志均为false。
+- 业务候选：`8a717bd86ae9ffea199e95e3c2d78dc576bb3e2c`；A2三个标志均为false。
 - 本轮授权：VIOLET-A2-清理与有界修复执行任务-20261011.md。
 - 仅清理、执行规则、#117/#118和对应focused/真实隔离PG/API；完成后停止。
 
@@ -19,12 +19,16 @@
 - 已落实现有AGENTS/runbook及单一A2计划/路线/状态；旧事实按afc8c537同路径Git与已审核包引用。
 - 又删除4个原始输入逐字节匹配的旧SV1验证目录及已交付旧99.6MB包，共994934545逻辑字节；原始版本不匹配的两份114MB材料拒绝删除，明确列入待裁决。
 - 开发受影响文档/差量规则17通过；原Windows长路径测试夹具失败已原样保存，仅对该临时Git夹具启用core.longpaths，未改系统/生产Git配置。
+- 本轮唯一业务冻结8a717bd86ae9ffea199e95e3c2d78dc576bb3e2c已完成；进入冻结源码focused验证，不开展新范围修复。
+- 冻结8a717bd正式focused 16 passed；真实PG/API 37 passed、1来源文本一致性failed，无skip/error/warning；未用正式集中修正额度，范围外问题停止修复交Lead。
+- 交付只读生产核对：20张保护表行集合和run集合完全一致，38114媒体/66572支持行；profile、anchor、费用账本和无关debug.log字节不变。
+- 当前测试fixture库OID13179406无会话精确DROP（32653839逻辑字节）；独立Redis PID48976/16379经SHUTDOWN NOSAVE退出，无残留监听器。
 
 ## 当前阻断与停止点
 
-已授权#117/#118机制开发9通过；新增来源文本一致性反例：无Redis相册MoonGarden为空、普通搜索{1,2}。保持严格失败并交Lead，不扩展检索修复。完整副本/质量/生产18门均待下一轮明确授权。
+正式focused 16通过；真实PG/API 37通过1失败。相册无Redis的MoonGarden来源文本查询为空而普通搜索为{1,2}，严格反例交Lead裁决，未扩展修复。已确认大额旧验证集合已删；其余混合原始输入、未知恢复库和两份hash不一致材料逐路径列为分类疑点。完整新鲜副本、质量与生产18门仍须下一轮明确授权。
 
-下一检查点：完成本轮清理、两处修复、focused/真实隔离PG/API、单ZIP和一次feature交付后停止，等待Lead复审。
+下一检查点：交付单ZIP并清除当轮资源后停止，等待Lead复审本轮候选、来源检索反例和剩余清理疑点，由Owner/Lead明确下一轮；不自主续修或生产推进。
 
 - 旧部分副本已放弃；下一次完整副本须明确新一轮授权、新鲜生产只读备份和候选绑定。
 - 本轮不重算完整语义/图、不创建完整副本、不跑全non-E2E、不调用provider、不apply或切换生产。
