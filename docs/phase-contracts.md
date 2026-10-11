@@ -1,21 +1,3 @@
-# 2026-10-05 Owner阶段冻结交付
-
-当前路线为PRODUCTION_PIXIV_A2_OWNER_STAGE_FROZEN_PENDING_LEAD_REVIEW。业务冻结HEAD `f202d3dd1a6dafc77a431efa56c484dba09a7dab`，PR #153，target_met/safe_to_merge/route_approved全部false。Owner追加指令取代此前无限持续推进及全历史长期保留：本轮仅安全暂停、阶段证据/空间清单/≤100000000字节小包、一次集中远端对账及普通feature交付，随后停止等待Lead复审与明确下一轮。
-
-已完成当前1247 focused（3 skip）、142真实PG/API、88历史节点及15825角色/31608判断/100285信号完整来源与图复核；副本只有apply/幂等replay，1活跃run/66392支持，rollback前超时及后续Owner中断均保留。0悬挂事务，旧44db0da生产健康。当前剩余rollback/owned recovery/17表/质量80+3/Edge/240工作量/15项/新版正常EXE与18项生产契约没有完成；旧通过不能转记。
-
-本轮无新修复、全量重算、副本验证、生产切换或清理。项目含工作树临时文件去重实际789,988,455,728字节（789.99 GB）；A2证据实际619,348,170,672字节（619.35 GB）；C盘剩余856,679,759,872字节（856.68 GB）。7临时库逻辑28,147,113,701字节单独说明，不重复叠加。必要原件/正式资产/最终小包保留，纯验证解压及重复归档在复审后单独清理，当前删除0。
-
-续跑须下一轮明确授权，先重核HEAD/来源/DB及replay全状态，再补完被Owner中断的来源准入后从rollback继续。最终HEAD、包bytes/SHA及一次远端核对以外部交付收据为准。当前结论与完整路径清单见本轮stage-result、space-and-cleanup及cleanup-plan私有材料；结果正文详列未完成门禁。阶段交付不等于A2通过或Owner接受。
-
-以下旧日期段落仅对应当时历史检查点，其持续推进和长期保留要求不再决定本轮行动。
-
----
-
-# 2026-10-03 A2 来源恢复执行中
-
-2026-10-03 当前执行状态：PRODUCTION_PIXIV_A2_SOURCE_RECOVERY_ACTIVE。新任务明确批准当前9543原记录的共享逐单元来源恢复及必要原目标有界补证，取代旧范围等待；原failed/business_valid=false、原答、费用、两条耗尽目标和身份资格暂停保留。远端dca84bb、业务B15 5c40475、116线程已核实；开工原生产实际停止、无活动作业。先恢复独立固定普通入口，继而零调用全量复算、仅补真实余项、冻结测试、副本/质量和条件性新生产；全部完成前target_met/safe_to_merge/route_approved均false。以下此前版本只对应其当时证据。
-
 # Executable Phase Contracts
 
 V.I.O.L.E.T. phase contracts are machine-readable gates for phase summaries.
@@ -84,17 +66,13 @@ outside the automated contract.
 
 <!-- CURRENT_PHASE: PRODUCTION-PIXIV-A2 -->
 
-当前契约为 `production_pixiv_a2_v1`，入口为
-`scripts/check_production_pixiv_a2.py`，统一检查器使用 `--a2-evidence`。
-它核对固定T0全量Media/work/page归宿、真实原库物化、43号授权的共享累计USD30预算（保留原USD10历史）、
-独立恢复和owned rollback/replay、独立多语言答案、240-query工作量、
-正常launcher和新浏览器实际媒体证据，以及同候选focused/PostgreSQL、历史首次
-完整non-E2E与2026-09-29单独授权新增一次完整运行的精确失败对账。新增基线
-核验实际冻结源码、完整收集节点、命令、时间、日志和JUnit；历史AI原始证据例外
-不得覆盖新失败。完成门禁还核对实时active run语义元数据、受保护批准运行身份
-和ignored行为输入；本轮metadata仅回放，真实dispatch前必须关闭已登记入口依赖债。
-公开结果仅表示工程交付，负责人接受、
-合并和A3授权均独立。本任务23号授权允许全量原库落地，不要求重复逐步审批。
+当前总体契约仍为 `production_pixiv_a2_v1`，入口 `scripts/check_production_pixiv_a2.py` /统一检查器 `--a2-evidence`。三个A2标志false；本轮不会声称完整契约通过或放宽其中任何完整来源、预算、固定T0、真实原库、质量、恢复、Edge/240、正常launcher和测试门禁。
+
+2026-10-11只执行清理、既有规则、#117/#118及受影响focused/真实隔离PG/API。历史全套与例外按原HEAD保留，后全套源码差量以现有 `production_pixiv_a2_post_full_fix.py` /登记JSON接纳确切本轮文件和Owner授权；这不是新的全套结果或行为中性声明。现有原生来源续接合同不放宽，当前整套来源/副本必须在下一授权轮次实际准入。
+
+每轮开工/交付各一次远端核对，无事件不轮询。默认新临时峰值20,000,000,000字节、一个<=100,000,000字节待审ZIP；正式来源资产单列消费者和寿命。标准压缩一次流式核验、当轮证据使用后清理，下轮清掉已上传接收旧本机证据。未来最多一copy和一必要oracle用后删除，本轮不创建。四小时/一次集中修正/新范围问题等停止点按Owner任务执行；交付后停，不自行开始下一轮。
+
+下列其他契约和旧阶段说明仅定义其阶段门禁与历史证据，不能覆盖当前轮次授权。机器当前状态仅以 `docs/state/current-phase.json` 为准。
 
 ### 上一已接受阶段：PR #152 / 导入恢复
 

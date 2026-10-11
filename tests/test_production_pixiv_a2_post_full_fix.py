@@ -54,6 +54,7 @@ def _fixture(tmp_path, monkeypatch, semantic_files=False):
             env=trusted_git_environment(), text=True, encoding='utf-8').strip()
     run('init', '-q'); run('config', 'user.email', 'test@example.invalid')
     run('config', 'user.name', 'Bounded source test'); run('config', 'core.autocrlf', 'false')
+    run('config', 'core.longpaths', 'true')  # Only this owned fixture; trusted Git disables global config.
     before = {}
     for name in contract.ALLOWED_FILES:
         path = repo / name; path.parent.mkdir(parents=True, exist_ok=True)
@@ -126,7 +127,8 @@ def test_post_full_source_contract_preserves_actual_full_baseline(tmp_path, monk
 
 
 @pytest.mark.parametrize('change', ['extra_runtime', 'extra_config', 'wrong_before', 'wrong_after',
-                                   'missing_file', 'wrong_scope', 'legacy_scope', 'revision_only_scope', 'uncommitted_registry', 'live_source'])
+                                   'missing_file', 'wrong_scope', 'legacy_scope', 'revision_only_scope',
+                                   'unauthorized_round', 'uncommitted_registry', 'live_source'])
 def test_post_full_source_contract_rejects_unregistered_or_changed_inputs(tmp_path, monkeypatch, change):
     repo, run, base, candidate, registry, registry_path = _fixture(tmp_path, monkeypatch)
     name = 'scripts/trusted_git.py'
@@ -143,6 +145,8 @@ def test_post_full_source_contract_rejects_unregistered_or_changed_inputs(tmp_pa
         registry['scope'] = 'verified-launcher-runtime-metadata'
     elif change == 'revision_only_scope':
         registry['scope'] = 'verified-launcher-runtime-metadata-and-live-source-revision'
+    elif change == 'unauthorized_round':
+        registry['bounded_round'] = {**contract.BOUNDED_ROUND_AUTHORIZATION, 'provider_calls': 1}
     elif change == 'uncommitted_registry':
         registry['scope'] = 'uncommitted replacement'
     elif change == 'live_source':

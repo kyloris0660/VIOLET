@@ -67,6 +67,22 @@ ALLOWED_FILES = frozenset({
     'tests/test_production_pixiv_review60.py', 'tests/test_production_pixiv_correction29.py',
     'tests/test_production_pixiv_a1_contract.py',
 })
+BOUNDED_ROUND_AUTHORIZATION = {
+    'owner_task': 'VIOLET-A2-清理与有界修复执行任务-20261011.md',
+    'owner_task_sha256': '91236d7cb132537cb28532cd776bf91e750a75ad633e436a0ac5ac5168d1c277',
+    'previous_delivery_head': 'afc8c537150b42b6656e67f0dbc65d9c32a72f67',
+    'scope': 'reviews117_118_and_existing_execution_rules',
+    'additional_full_invocations': 0,
+    'provider_calls': 0,
+    'production_acceptance_claimed': False,
+}
+BOUNDED_ROUND_FILES = frozenset({
+    'AGENTS.md', 'backend/app/utils/cache.py',
+    'backend/app/services/pixiv_product_integration_service.py',
+    'backend/app/services/production_pixiv_service.py',
+    'scripts/production_pixiv_a2_state.py',
+    'tests/test_production_pixiv_reviews117_118.py',
+})
 SOURCE_REPLAY_HEAD = '8aeefb5e3f785360ca8b0cd55de7674d6ea62c3f'
 REPLAY_SOURCE_FILES = frozenset({
     'scripts/run_production_pixiv_a2_concepts.py', 'scripts/run_production_pixiv_a2_metadata.py',
@@ -209,7 +225,9 @@ def verify_registered_delta(root, baseline, candidate):
     git = resolve_trusted_git_executable(repo_root=root)
     def command(*args, optional=False):
         result = run_trusted_git_bytes(root, args, git=git)
-        require(result.returncode == 0 or optional, 'post_full_git_operation')
+        if result.returncode != 0 and not optional:
+            raise ValueError('a2_post_full_git_operation:' + repr(args) + ':'
+                             + result.stderr.decode('utf-8', errors='replace').strip())
         return result.stdout if result.returncode == 0 else None
     require(baseline == BASELINE and candidate != baseline, 'post_full_registered_baseline')
     require(command('merge-base', baseline, candidate).decode().strip() == baseline,
@@ -223,14 +241,22 @@ def verify_registered_delta(root, baseline, candidate):
             and registry.get('baseline_head') == baseline
             and registry.get('authorization') == 'owner-20260929-section-2.2-impact-verification'
             and registry.get('scope') == REGISTRY_SCOPE, 'post_full_registry_scope')
-    require(set(registry.get('files', {})) == ALLOWED_FILES, 'post_full_registry_file_set')
+    allowed = ALLOWED_FILES
+    if 'bounded_round' in registry:
+        require(registry['bounded_round'] == BOUNDED_ROUND_AUTHORIZATION,
+                'post_full_bounded_round_authorization')
+        predecessor = BOUNDED_ROUND_AUTHORIZATION['previous_delivery_head']
+        require(command('merge-base', predecessor, candidate).decode().strip() == predecessor,
+                'post_full_bounded_round_ancestry')
+        allowed = allowed | BOUNDED_ROUND_FILES
+    require(set(registry.get('files', {})) == allowed, 'post_full_registry_file_set')
     changed = set(filter(None, command('diff', '--name-only', '-z', baseline, candidate).decode().split('\0')))
     # Existing executable documentation carry-forward permits these projections;
     # every other changed runtime, module, package, test or configuration is exact.
     projections = {'docs/state/current-phase.json', 'docs/reports/production-pixiv-a2-summary.json'}
     bounded = {p for p in changed if p not in projections
                and not (p.startswith('docs/') and p.endswith('.md'))}
-    require(bounded == ALLOWED_FILES | {REGISTRY}, 'post_full_unregistered_source_delta')
+    require(bounded == allowed | {REGISTRY}, 'post_full_unregistered_source_delta')
     for name, evidence in registry['files'].items():
         before = command('show', baseline + ':' + name, optional=True)
         after = command('show', candidate + ':' + name)
@@ -249,7 +275,9 @@ def verify_registered_delta(root, baseline, candidate):
         require((root / name).read_bytes().replace(b'\r\n', b'\n') == after,
                 'post_full_live_source_changed')
     return {'baseline_head': baseline, 'candidate_head': candidate,
-            'registered_files': sorted(ALLOWED_FILES), 'registry_sha256': hashlib.sha256(raw).hexdigest()}
+            'registered_files': sorted(allowed), 'registry_sha256': hashlib.sha256(raw).hexdigest(),
+            'bounded_round': registry.get('bounded_round'),
+            'historical_full_results_relabelled': False}
 
 
 def verify_post_full_fix(private, gate, *, candidate, root, baseline_result):

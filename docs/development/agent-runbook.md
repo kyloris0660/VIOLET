@@ -42,6 +42,53 @@ The project goal is a personal, local anime image library with Danbooru-style ta
 - Run the same check before commit, push, stop, handoff, and final response.
   Do not defer current-state documentation until the end of a phase.
 
+### Finite execution rounds and local evidence
+
+Owner/Lead define the allowed actions, forbidden actions, acceptance and failure
+stops of each round. Execute only that scope. New remote feedback is a decision
+item, not automatic authorization to continue repair or start the next round.
+Perform one concentrated trusted-remote check at opening and one at delivery;
+do not poll without a concrete change event. Follow the current owner deadline
+without resetting it through a restart, coordinator or child task.
+
+After decisive evidence is captured in the review package, remove that round's
+temporary test databases, media, dumps, extracted copies and intermediate
+outputs. Remove already uploaded and accepted prior-round local evidence at
+the next opening. Keep concise original failure and decision facts. The default
+steady state is documentation plus one pending review ZIP <=100,000,000 bytes.
+List unique actual runtime/maintenance inputs separately with their exact paths,
+consumers, sizes and retirement conditions; never relabel validation copies or
+large table/graph/text projections as permanent documents or assets.
+
+Default new temporary peak is 20,000,000,000 bytes across files and databases.
+If a necessary operation would exceed it, stop before starting and give the
+estimated peak plus alternatives to Owner/Lead. Old excessive stock is an
+authorized cleanup target and does not prevent starting that cleanup. A future
+authorized full acceptance may have at most one full copy and one necessary
+oracle, then must remove them after use. This does not grant full acceptance
+authority to a bounded repair round.
+
+Use standard compression, one streaming archive verification, and at most one
+extraction if actually needed, with removal after use. Do not iterate compression
+trials or invent packaging/transport algorithms to fit the byte cap. Reference
+an audited baseline using its exact archive SHA256 and member paths, with
+sufficient decisive evidence for the new conclusion; do not recursively embed
+all prior artifacts. Destructive cleanup still requires exact resolved paths,
+dependency and process/session proof, no reparse traversal and no production
+or user-data deletion. Database cleanup uses quoted database-level statements,
+never deletion of cluster/base/WAL directories.
+
+The 2026-10-11 A2 round has a four-hour ceiling, zero provider calls and only
+cleanup, existing execution rules, #117/#118 and affected focused/real isolated
+PG/API regression. Freeze one business candidate, allow at most one concentrated
+formal correction within those two defects, and at most one necessary final
+documentation projection. A second failure or new-scope problem stops repair
+and is delivered to Lead. Finish the <=100,000,000-byte package and current
+temporary-resource cleanup, then stop. No full recomputation/copy/non-E2E,
+production apply or switch, reviewer/resolve, merge/main/force, A3 or mobile work.
+Report round cleanup/bounded_fixes/focused_validation separately from the three
+A2 flags, which remain false.
+
 ### Architecture overview
 
 - **Backend:** FastAPI (Python 3.10+), SQLAlchemy ORM, PostgreSQL 17

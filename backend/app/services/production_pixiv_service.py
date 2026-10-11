@@ -309,8 +309,12 @@ def replace_production_projection(session, run, *, scope, apply=False, accepted_
     The existing product run audit rows are retained. A1's owned rollback and
     source revision guards are exercised, never removed or manually bypassed.
     """
-    from .pixiv_product_integration_service import apply_pixiv_product_plan, rollback_pixiv_product_run
+    from .pixiv_product_integration_service import (
+        apply_pixiv_product_plan, rollback_pixiv_product_run, lock_pixiv_product_projection,
+    )
     from .production_pixiv_release_inputs import verify_full_input
+    if apply:
+        lock_pixiv_product_projection(session)
     selected=None
     if partial_copy_work_ids is not None:
         # The production boundary remains full-scope. Only an explicitly
@@ -328,8 +332,6 @@ def replace_production_projection(session, run, *, scope, apply=False, accepted_
     verify_full_input(live,live,checked,scope=scope if selected is None else None)
     selection = scope_selection(scope, run)
     scope_key = 'pixiv:production:' + scope['canonical_fingerprint'][:32]
-    if apply and session.bind.dialect.name == 'postgresql':
-        session.execute(text('SELECT pg_advisory_xact_lock(74125152)'))
     active = session.query(SourceConceptProductRun).filter(
         SourceConceptProductRun.source_mode.in_(['existing_source_metadata','production_scope']),
         SourceConceptProductRun.status == 'active').order_by(SourceConceptProductRun.id)

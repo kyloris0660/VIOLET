@@ -26,10 +26,28 @@ def validate(state, root):
     require(state.get('next_phase_started') is False, 'no_a3')
     for key in ('merge', 'push_main', 'additional_reviewer', 'original_file_mutation', 'confirmed_entity_write'):
         require(state['authorities'].get(key) is False, 'forbidden_' + key)
-    require(state['authorities']=={
+    historical_authorities = {
         'production':True,'additive_migration':True,'metadata_only_provider':False,
         'bounded_llm_adjudication':True,'pixiv_apply':True,'merge':False,'push_main':False,
-        'additional_reviewer':False,'original_file_mutation':False,'confirmed_entity_write':False},'authority_map')
+        'additional_reviewer':False,'original_file_mutation':False,'confirmed_entity_write':False}
+    round_state = state.get('execution_round')
+    expected_authorities = historical_authorities
+    if round_state:
+        expected_authorities = {**historical_authorities, 'additive_migration': False,
+                                'bounded_llm_adjudication': False, 'pixiv_apply': False}
+        require(round_state.get('owner_task') == 'VIOLET-A2-清理与有界修复执行任务-20261011.md', 'round_authorization')
+        require(round_state.get('temporary_peak_limit_bytes') == 20_000_000_000, 'round_space_limit')
+        require(round_state.get('unattended_limit_seconds') == 14_400, 'round_time_limit')
+        require(round_state.get('provider_calls') == 0 and state.get('target_met') is False, 'round_acceptance_boundary')
+        require(round_state.get('old_partial_copy') == 'abandoned_fresh_backup_required_next_round', 'round_copy_boundary')
+        require(round_state.get('remote_checks') == {'opening': 1, 'delivery': 1, 'polling': False}, 'round_remote_boundary')
+        require(round_state.get('started_at_utc') == '2026-10-11T13:00:00Z'
+                and round_state.get('deadline_utc') == '2026-10-11T17:00:00Z', 'round_deadline_not_reset')
+        require(round_state.get('formal_correction_allowance') == 1
+                and type(round_state.get('formal_corrections_used')) is int
+                and round_state['formal_corrections_used'] in (0, 1)
+                and round_state.get('stop_after_delivery') is True, 'round_stop_boundary')
+    require(state['authorities'] == expected_authorities, 'authority_map')
     require(not any(p.search(json.dumps(state, ensure_ascii=False)) for p in PUBLIC_FORBIDDEN), 'redaction')
     for link in state['durable_links']:
         path = Path(link['path'])
@@ -54,6 +72,45 @@ def validate(state, root):
 
 
 def render(state):
+    if state.get('execution_round'):
+        round_state = state['execution_round']
+        lines = ['# 当前交接', '', '<!-- GENERATED: docs/state/current-phase.json -->', '',
+                 '当前状态以 docs/state/current-phase.json 为准。', '',
+                 f"- 阶段：`{PHASE}`；状态：`{state['current_status']}`。",
+                 f"- 分支：`{state['branch']}`；PR：`{state.get('pr_number')}`。",
+                 f"- 业务候选：`{state['candidate_head']}`；A2三个标志均为false。",
+                 f"- 本轮授权：{round_state['owner_task']}。",
+                 '- 仅清理、执行规则、#117/#118和对应focused/真实隔离PG/API；完成后停止。', '',
+                 '## 本轮事实', '']
+        lines += ['- ' + item for item in state['completed_checkpoints']]
+        lines += ['', '## 当前阻断与停止点', '', state['active_blocker'], '',
+                  f"下一检查点：{state['next_required_checkpoint']}", '',
+                  '- 旧部分副本已放弃；下一次完整副本须明确新一轮授权、新鲜生产只读备份和候选绑定。',
+                  '- 本轮不重算完整语义/图、不创建完整副本、不跑全non-E2E、不调用provider、不apply或切换生产。',
+                  '- 不merge/main/force/reviewer/resolve/A3；开工与交付各一次远端核对。',
+                  '- 无人值守四小时；正式验证仅一次集中修正额度，第二次失败即交付。',
+                  '- 临时峰值20,000,000,000字节；一个≤100,000,000字节待审ZIP；当轮临时材料用后清理。',
+                  '- 历史结果按已核验包SHA和精确成员引用，不转记为本候选完整验收。', '',
+                  '## 保护与证据', '',
+                  '- 正式原图、缩略图、人工标签、相册和确认Entity仍属保护集合。',
+                  '- 生产profile/anchor/稳定运行目录、源码/Git/环境和凭据保留。',
+                  '- 固定T0、实际metadata、模型原答、唯一裁决缓存与费用/尝试账本按真实消费者保留。',
+                  '- 验证投影、运输编码、重复归档和临时恢复库不得归类为永久文档或运行输入。',
+                  '- NTFS逻辑量、实际分配和压缩字节分列；硬链接去重，重解析点不跟随。',
+                  '- 数据库只通过引用标识符的数据库级删除；共享WAL和物理集群不清理。',
+                  '- 本轮测试只操作新建小规模隔离fixture；测试结束删除本轮临时库及输出。',
+                  '- A2三个标志与本轮cleanup/bounded_fixes/focused_validation分别记录。',
+                  '- 自动化验证、Lead复审及Owner实际接受分别记账。', '',
+                  '## 下轮准备边界', '',
+                  '- 本轮最终候选先交Lead复审，下一轮范围由Owner与Lead明确。',
+                  '- 已核验的角色来源事实不回退为9543条待授权。',
+                  '- 未改变的语义来源只按既有可执行续接合同引用。',
+                  '- 新候选的完整副本、实际质量、恢复、Edge与性能须重新实际执行。',
+                  '- 生产推进还须另行明确执行窗口和正常EXE/18项契约。',
+                  '- 下轮最多一个完整副本与一个确需oracle，使用后清理。',
+                  '- 新评论只列入待裁决清单，不自动成为本轮修复范围。', '', '## 持久入口', '']
+        lines += [f"- [{link['label']}](../{link['path']})" for link in state['durable_links']]
+        return '\n'.join(lines) + '\n'
     lines = ['# 当前交接', '', '<!-- GENERATED: docs/state/current-phase.json -->', '',
              '当前状态以 docs/state/current-phase.json 为准。', '',
              f"- 阶段：`{PHASE}`；状态：`{state['current_status']}`。",

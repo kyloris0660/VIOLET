@@ -2,9 +2,9 @@
 
 <!-- CURRENT_PHASE: PRODUCTION-PIXIV-A2 -->
 
-当前路线为已正式授权的A2：固定全量Pixiv metadata与完整概念链进入原生产。PR #151与#152已接受并合并，39号发布对齐已完成。
-三个连续步骤见`docs/plans/production-pixiv-a2.md`；唯一当前状态为`docs/state/current-phase.json`。
-本轮新LLM费用累计USD 10，不合并、不推main、不触发额外reviewer、不进入A3。历史报告和原工程证据保留。
+总体路线仍为A2：固定全量Pixiv metadata与概念链进入原生产。PR #151与#152已接受并合并。
+唯一当前状态为`docs/state/current-phase.json`；本轮具体授权见`docs/plans/production-pixiv-a2.md`。
+2026-10-11仅清理、既有执行规则、#117/#118及受影响focused/隔离PG/API，新增provider调用为零；冻结交付后停止等待Lead。不执行全量副本、全套non-E2E、生产apply/切换、merge/main/force/reviewer/resolve/A3。累计USD30费用合同继续保留，预算余量不扩大本轮范围。已接收旧证据及时清理，历史事实按Git及已核验包引用。
 
 ## 历史 PX3 基线记录
 

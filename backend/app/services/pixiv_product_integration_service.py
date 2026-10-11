@@ -15,7 +15,7 @@ import re
 import os
 from typing import Any, Iterable, Mapping, Sequence
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..database import Base
@@ -110,6 +110,12 @@ _SCOPE_KEY = re.compile(r"[a-z0-9][a-z0-9:_-]{2,499}\Z")
 
 class PixivProductIntegrationError(ValueError):
     """Fail-closed PX3 validation, persistence, or rollback error."""
+
+
+def lock_pixiv_product_projection(session: Session) -> None:
+    """Serialize projection checks and writes across all executors in this transaction."""
+    if session.get_bind().dialect.name == 'postgresql':
+        session.execute(text('SELECT pg_advisory_xact_lock(74125152)'))
 
 
 def _canonical_scope_key(value: str) -> str:
@@ -847,6 +853,8 @@ def apply_pixiv_product_plan(
     accepted_binding_fingerprint: str | None = None,
     commit: bool = True,
 ) -> dict[str, Any]:
+    if apply:
+        lock_pixiv_product_projection(session)
     plan = build_pixiv_product_plan(
         run,
         scope_key=scope_key,
@@ -888,6 +896,8 @@ def apply_pixiv_product_plan(
     existing = (
         session.query(SourceConceptProductRun)
         .filter_by(run_key=plan["run_key"])
+        .populate_existing()
+        .with_for_update()
         .one_or_none()
     )
     if existing is not None and existing.result_fingerprint != plan[
@@ -1146,7 +1156,9 @@ def _rollback_ownership_fingerprint(session, product_run, *, allow_source_withdr
 
 
 def rollback_pixiv_product_run(session: Session, run_key: str, *, commit: bool = True) -> dict[str, Any]:
-    row = session.query(SourceConceptProductRun).filter_by(run_key=run_key).one_or_none()
+    lock_pixiv_product_projection(session)
+    row = (session.query(SourceConceptProductRun).filter_by(run_key=run_key)
+           .populate_existing().with_for_update().one_or_none())
     if row is None:
         raise PixivProductIntegrationError("px3_product_run_not_found")
     if row.status == "rolled_back":

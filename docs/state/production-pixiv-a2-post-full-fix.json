@@ -4,6 +4,14 @@
   "authorization": "owner-20260929-section-2.2-impact-verification",
   "scope": "verified-launcher-runtime-metadata-live-source-revision-owned-business-chip-literal-component-and-source-git-release-gates",
   "files": {
+    "AGENTS.md": {
+      "before_sha256": "f7a39f8b955f26b381b71cf83fde9ed34f2342245027ea33ba92d076897bf6a0",
+      "after_sha256": "9e6c4fd98348c75587a4b974b9522a20d7684b29a80d30e7a549f6576716b1a7"
+    },
+    "backend/app/services/pixiv_product_integration_service.py": {
+      "before_sha256": "47ff7e01bcc55ce2d77777f77689d32848a30510857d2181fa929e4811a97430",
+      "after_sha256": "d752074cad4595fe8968c990a4a4eede220bc34652026e0158ab984361d3135a"
+    },
     "backend/app/services/production_pixiv_pair_correction.py": {
       "before_sha256": "ca118bcded130e1043e9ebd3afe245faf1211e51e29c1731b16990b1c124841f",
       "after_sha256": "8f094f52f3778238d4801d8fb39e9afb8bf9adae77db27fe98b5cd7d8a8a4d85"
@@ -32,6 +40,10 @@
       "before_sha256": "5e2f3490d8a0b4a0a3f348c5b0fa022af686f98f587829d8a3395f2cbfe2ad55",
       "after_sha256": "39623895907c4bbce535ab544419c3a997b260f13b6fc446dc2a0edc5b716d05"
     },
+    "backend/app/services/production_pixiv_service.py": {
+      "before_sha256": "ac69be2cb1afbfe7c7ca1f973f16f5eaf0fcb18a8bce4f9e0798d8158a7d365e",
+      "after_sha256": "e18c4e6dd222073ac85d6c3cb67a12381a72a240fb1cf4cefaf89103b1e53fde"
+    },
     "backend/app/services/source_concept_budget.py": {
       "before_sha256": "236f32512630b3c5f050eaf394bd3c5215ba8eb97daa5dd915f8273586df1c57",
       "after_sha256": "da798e3fbabad3412528d44f72a2944b8395acb86554a9a0c58bfb9aaf85209d"
@@ -43,6 +55,10 @@
     "backend/app/services/source_concept_search_service.py": {
       "before_sha256": "fc2b7f14691c5a536661aed9615971f116b9a9784840d85bd85bfb6d8c4d01bd",
       "after_sha256": "2af2abadb0a6d9671c4f8a3d6b8acfdae756b9889f665fe2884777799b75b34f"
+    },
+    "backend/app/utils/cache.py": {
+      "before_sha256": "f6a47176b96a2ab8b1e14d986bf99bb2b882943960a4bb46b920048e82b69cf2",
+      "after_sha256": "ed0c935fffea41325ca5df3fbb2c5d717107b17d3aa2069975009f48c90743f7"
     },
     "docs/state/production-pixiv-a2-approved-projection.json": {
       "before_sha256": null,
@@ -78,11 +94,15 @@
     },
     "scripts/production_pixiv_a2_post_full_fix.py": {
       "before_sha256": null,
-      "after_sha256": "9ee8f7bec38df11f0982ca404df9bb8ba84828a3ddbe49bfc7df13805b35b400"
+      "after_sha256": "a60a8e9cf23cb1c567c523ae7b67eeaa00a7c44e4b5292f889edc6f1982cf234"
     },
     "scripts/production_pixiv_a2_service_evidence.py": {
       "before_sha256": "26430a1baf3f2663871bc7d842ab9b23c560eca3cb96d16a2f4b9dc3262411b9",
       "after_sha256": "b73b75eee72b555252f0976e79e81d836599838800a6ec62ff68b338ec9a5779"
+    },
+    "scripts/production_pixiv_a2_state.py": {
+      "before_sha256": "b7be5d4b8b142f2b5353ce0f0e5a2beb1fdb256a9e3e58df63268ccdccf446bb",
+      "after_sha256": "ba401fbd071d4f6b53e8340d7feaa4b7581ae417509729fbfc0ddb04ab1ab6a3"
     },
     "scripts/production_pixiv_budget_authority.py": {
       "before_sha256": "2094979b1c6e1427b81513e46128d6f136c660ca205215e7d841ce182a567744",
@@ -122,7 +142,7 @@
     },
     "tests/test_production_pixiv_a2_post_full_fix.py": {
       "before_sha256": null,
-      "after_sha256": "55e921480898370a0eb0077bf0fdb45845bdd9b90562ba852ddd22ce1fc80318"
+      "after_sha256": "9ebbd257d5d4cfe6680d89dbb1c1b25c13a160ff5f5e2ea69cc061ee68faf366"
     },
     "tests/test_production_pixiv_adjudication.py": {
       "before_sha256": "797bb70fd86cf43fb017ffcbeae051537678b03f4ed2300d35f7279281cd1b52",
@@ -168,6 +188,10 @@
       "before_sha256": null,
       "after_sha256": "89bab3559fb936d5ce15f345c30641e400e4f9374f56ee2f2357c47861c0acdf"
     },
+    "tests/test_production_pixiv_reviews117_118.py": {
+      "before_sha256": null,
+      "after_sha256": "f64b58322155de727d2b94be5be0609fa24b8ca114b5e2854d58fa7bf5c937c4"
+    },
     "tests/test_production_pixiv_role_coverage.py": {
       "before_sha256": "f2fbbfef8aedca3f1bc238f26d8bb740c581e11b73f00fb80c70317d4b63edec",
       "after_sha256": "c28b9339d7fbcc23349fd6196cf094f42feb05db217f8f9084f745cd780ec30f"
@@ -203,5 +227,14 @@
     "scope": "9543 original role records; valid siblings, current views and necessary original targets only",
     "original_ledger_rewrite_authorized": false,
     "identity_policy_expansion_authorized": false
+  },
+  "bounded_round": {
+    "owner_task": "VIOLET-A2-清理与有界修复执行任务-20261011.md",
+    "owner_task_sha256": "91236d7cb132537cb28532cd776bf91e750a75ad633e436a0ac5ac5168d1c277",
+    "previous_delivery_head": "afc8c537150b42b6656e67f0dbc65d9c32a72f67",
+    "scope": "reviews117_118_and_existing_execution_rules",
+    "additional_full_invocations": 0,
+    "provider_calls": 0,
+    "production_acceptance_claimed": false
   }
 }

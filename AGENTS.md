@@ -103,6 +103,40 @@ there. The detailed operating runbook lives at
   exact validation, artifacts, safety non-actions, current status, next owner
   decision, and engineering judgment.
 
+## Bounded rounds and evidence lifecycle
+
+- Owner and Lead set each round's permitted and forbidden actions, completion
+  and failure stops, and production advancement. New remote comments go to
+  the decision list; they do not expand the current execution authority.
+- Check the trusted remote once at opening and once at delivery. Do not poll
+  without a concrete change event. Stop at the round's named checkpoint.
+- Remove current temporary evidence after decisive contents have been captured.
+  At the next opening, remove the prior round's local evidence already uploaded
+  and accepted for review. Preserve concise facts and failure/decision records.
+- The steady state is documentation and one pending review ZIP no larger than
+  100,000,000 bytes. Keep unique, actually consumed runtime/maintenance inputs
+  separately as assets with paths, consumers, sizes and retirement conditions;
+  regenerated projections and verification copies are not maintenance inputs.
+- Default temporary verification peak is 20,000,000,000 bytes, including test
+  media, dumps, archives, extraction and temporary databases. Before exceeding
+  it, stop with an exact peak estimate and alternatives for Owner/Lead.
+  Historical stock is a cleanup target, not grounds to refuse authorized cleanup.
+- Future full acceptance may hold at most one full copy and one necessary
+  oracle, then delete them after use. They require that round's authorization.
+- Use standard compression and one streaming verification. Do not repeatedly
+  trial compression or develop transport algorithms for review packaging.
+  If extraction is necessary, use at most one copy and remove it after use.
+- Reference reviewed baselines by archive SHA256 and exact member paths; do
+  not recursively package history. Large table/graph/text projections are
+  temporary evidence, regardless of their filename extension.
+- The 2026-10-11 A2 round allows cleanup, these existing rules, reviews #117/#118
+  and affected focused/isolated PG/API checks only, for at most four hours.
+  One concentrated in-scope formal correction is allowed; a second failure or
+  a new-scope issue stops repair. Deliver one business freeze and at most one
+  necessary documentation projection, then stop for Lead review. A2 flags
+  remain false. No full recomputation/copy/non-E2E/provider/production apply
+  or switch/merge/main/force/reviewer/resolve/A3/mobile work is authorized.
+
 ## Detailed references
 
 - Runtime, architecture, testing tiers, server lifecycle, cloud ingestion,
