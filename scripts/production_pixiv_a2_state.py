@@ -31,18 +31,27 @@ def validate(state, root):
         'bounded_llm_adjudication':True,'pixiv_apply':True,'merge':False,'push_main':False,
         'additional_reviewer':False,'original_file_mutation':False,'confirmed_entity_write':False}
     round_state = state.get('execution_round')
+    require(isinstance(round_state, dict), 'round_authorization')
     expected_authorities = historical_authorities
     if round_state:
         expected_authorities = {**historical_authorities, 'additive_migration': False,
                                 'bounded_llm_adjudication': False, 'pixiv_apply': False}
-        require(round_state.get('owner_task') == 'VIOLET-A2-清理与有界修复执行任务-20261011.md', 'round_authorization')
+        require(round_state.get('owner_task') == 'VIOLET-A2-相册闭合与副本验收执行任务-20261020.md'
+                and round_state.get('owner_task_sha256') == 'ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d', 'round_authorization')
         require(round_state.get('temporary_peak_limit_bytes') == 20_000_000_000, 'round_space_limit')
         require(round_state.get('unattended_limit_seconds') == 14_400, 'round_time_limit')
         require(round_state.get('provider_calls') == 0 and state.get('target_met') is False, 'round_acceptance_boundary')
-        require(round_state.get('old_partial_copy') == 'abandoned_fresh_backup_required_next_round', 'round_copy_boundary')
-        require(round_state.get('remote_checks') == {'opening': 1, 'delivery': 1, 'polling': False}, 'round_remote_boundary')
-        require(round_state.get('started_at_utc') == '2026-10-11T13:00:00Z'
-                and round_state.get('deadline_utc') == '2026-10-11T17:00:00Z', 'round_deadline_not_reset')
+        require(round_state.get('old_partial_copy') == 'abandoned_fresh_backup_required'
+                and round_state.get('isolated_copy_authorized') is True
+                and round_state.get('native_candidate_profile_authorized') is True
+                and round_state.get('production_apply_authorized') is False
+                and round_state.get('new_media_inventory_readonly') is True, 'round_copy_boundary')
+        remote = round_state.get('remote_checks', {})
+        require(set(remote) == {'opening', 'delivery', 'polling'}
+                and remote['opening'] == 1 and type(remote['delivery']) is int
+                and remote['delivery'] in (0, 1) and remote['polling'] is False, 'round_remote_boundary')
+        require(round_state.get('started_at_utc') == '2026-10-20T11:34:12Z'
+                and round_state.get('deadline_utc') == '2026-10-20T15:34:12Z', 'round_deadline_not_reset')
         require(round_state.get('formal_correction_allowance') == 1
                 and type(round_state.get('formal_corrections_used')) is int
                 and round_state['formal_corrections_used'] in (0, 1)
@@ -80,13 +89,14 @@ def render(state):
                  f"- 分支：`{state['branch']}`；PR：`{state.get('pr_number')}`。",
                  f"- 业务候选：`{state['candidate_head']}`；A2三个标志均为false。",
                  f"- 本轮授权：{round_state['owner_task']}。",
-                 '- 仅清理、执行规则、#117/#118和对应focused/真实隔离PG/API；完成后停止。', '',
+                 '- 本轮相册来源检索、#119脱敏、存量分类、T1只读盘点和当前候选准入；满足全部前置条件才执行一次新鲜副本。', '',
                  '## 本轮事实', '']
         lines += ['- ' + item for item in state['completed_checkpoints']]
         lines += ['', '## 当前阻断与停止点', '', state['active_blocker'], '',
                   f"下一检查点：{state['next_required_checkpoint']}", '',
-                  '- 旧部分副本已放弃；下一次完整副本须明确新一轮授权、新鲜生产只读备份和候选绑定。',
-                  '- 本轮不重算完整语义/图、不创建完整副本、不跑全non-E2E、不调用provider、不apply或切换生产。',
+                  '- 旧部分副本已放弃；本轮仅允许当前候选的一次新鲜隔离副本，不继承旧续跑断点。',
+                  '- 正式focused/PG/API与原生准入通过，且剩余时间和20GB峰值满足时才启动完整副本；否则交付确切下一命令。',
+                  '- 不跑完整non-E2E、不调用provider、不启动新增媒体写入、不apply或切换原生产。',
                   '- 不merge/main/force/reviewer/resolve/A3；开工与交付各一次远端核对。',
                   '- 无人值守四小时；正式验证仅一次集中修正额度，第二次失败即交付。',
                   '- 临时峰值20,000,000,000字节；一个≤100,000,000字节待审ZIP；当轮临时材料用后清理。',
@@ -98,8 +108,8 @@ def render(state):
                   '- 验证投影、运输编码、重复归档和临时恢复库不得归类为永久文档或运行输入。',
                   '- NTFS逻辑量、实际分配和压缩字节分列；硬链接去重，重解析点不跟随。',
                   '- 数据库只通过引用标识符的数据库级删除；共享WAL和物理集群不清理。',
-                  '- 本轮测试只操作新建小规模隔离fixture；测试结束删除本轮临时库及输出。',
-                  '- A2三个标志与本轮cleanup/bounded_fixes/focused_validation分别记录。',
+                  '- 本轮仅向新建隔离fixture及通过准入的一次副本写入；本轮临时库与输出用后删除。',
+                  '- A2三个标志与cleanup/album_search/public_redaction/native_admission/copy_acceptance/new_media_inventory分别记录。',
                   '- 自动化验证、Lead复审及Owner实际接受分别记账。', '',
                   '## 下轮准备边界', '',
                   '- 本轮最终候选先交Lead复审，下一轮范围由Owner与Lead明确。',
@@ -107,7 +117,7 @@ def render(state):
                   '- 未改变的语义来源只按既有可执行续接合同引用。',
                   '- 新候选的完整副本、实际质量、恢复、Edge与性能须重新实际执行。',
                   '- 生产推进还须另行明确执行窗口和正常EXE/18项契约。',
-                  '- 下轮最多一个完整副本与一个确需oracle，使用后清理。',
+                  '- 本轮最多一个完整副本与一个确需oracle，使用后清理；原生产正常入口验收等待另行批准。',
                   '- 新评论只列入待裁决清单，不自动成为本轮修复范围。', '', '## 持久入口', '']
         lines += [f"- [{link['label']}](../{link['path']})" for link in state['durable_links']]
         return '\n'.join(lines) + '\n'

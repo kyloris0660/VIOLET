@@ -4018,6 +4018,22 @@ def write_handoff(state: dict[str, Any], *, path: Path = HANDOFF_PATH) -> None:
     temporary.replace(path)
 
 
+A2_PUBLIC_DOCUMENTS = (
+    'docs/reports/production-pixiv-a2-result.md',
+    'docs/current-handoff.md',
+    'docs/state/current-phase.json',
+)
+A2_PUBLIC_WINDOWS_ABSOLUTE_PATH = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z]:[\\/]')
+
+
+def validate_a2_public_text(serialized: str, label: str) -> None:
+    """Check this round's public text, including the separately supplied PR body."""
+    if ('\x00' in serialized
+            or any(pattern.search(serialized) for pattern in PUBLIC_FORBIDDEN)
+            or A2_PUBLIC_WINDOWS_ABSOLUTE_PATH.search(serialized)):
+        raise DocumentationStateError('public_a2_artifact_redaction_failure:' + label)
+
+
 def check_documentation_state(
     *,
     root: Path = ROOT,
@@ -4025,10 +4041,10 @@ def check_documentation_state(
 ) -> dict[str, Any]:
     state = load_state(root / "docs" / "state" / "current-phase.json")
     if state.get('phase_id') == 'PRODUCTION-PIXIV-A2':
-        for path in (root/'docs/state').glob('production-pixiv-a2*.json'):
-            serialized=path.read_text(encoding='utf-8')
-            if any(p.search(serialized) for p in PUBLIC_FORBIDDEN) or re.search(r'[A-Za-z]:/',serialized):
-                raise DocumentationStateError('public_a2_anchor_redaction_failure:'+path.name)
+        public_paths = {root / relative for relative in A2_PUBLIC_DOCUMENTS}
+        public_paths.update((root / 'docs/state').glob('production-pixiv-a2*.json'))
+        for path in sorted(public_paths):
+            validate_a2_public_text(path.read_text(encoding='utf-8'), path.relative_to(root).as_posix())
     validate_state(state, root=root)
     if root.resolve() == ROOT.resolve():
         validate_git_ancestry(

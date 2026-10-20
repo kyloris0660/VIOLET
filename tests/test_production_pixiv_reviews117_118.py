@@ -79,9 +79,9 @@ def test_album_actual_api_uses_current_projection_epoch(
     redis_client._enabled = enabled
     if invalidation_outage:
         monkeypatch.setattr(cache, 'invalidate_cache', lambda *prefixes: None)
-    # Use a currently supported album criterion. Source-only text parity is
-    # separately asserted below; it must not be hidden by cache testing.
-    url = f'/api/albums/{album_id}/contents?q=id:1&limit=100'
+    # The same source-only URL must change its actual set, including when
+    # invalidation deletion fails and the old cached value still exists.
+    url = f'/api/albums/{album_id}/contents?q=MoonGarden&limit=100'
 
     def album_ids():
         response = client.get(url)
@@ -89,7 +89,7 @@ def test_album_actual_api_uses_current_projection_epoch(
         return {item['id'] for item in response.json()['media']}
 
     before = album_ids()
-    assert before == ids(client, 'id:1') == {1}
+    assert before == ids(client, 'MoonGarden') == {1, 2}
     assert album_ids() == before
     old_keys = set(redis.scan_iter('album_contents:*'))
     if enabled:
@@ -102,9 +102,8 @@ def test_album_actual_api_uses_current_projection_epoch(
             db.commit()
         else:
             product.rollback_pixiv_product_run(db, run['run_key'])
-    expected = ids(client, 'id:1')
-    if change == 'source_update':
-        assert 1 not in ids(client, 'MoonGarden')
+    expected = ids(client, 'MoonGarden')
+    assert expected == set(), 'source withdrawal or projection rollback must change the result'
     assert album_ids() == expected
     if enabled:
         new_keys = set(redis.scan_iter('album_contents:*'))
@@ -112,15 +111,120 @@ def test_album_actual_api_uses_current_projection_epoch(
     # Verify the cached response against an uncached invocation of the same API.
     redis_client._enabled = False
     assert album_ids() == expected
+    with factory() as db:
+        if change == 'source_update':
+            product.rollback_pixiv_product_run(db, run['run_key'])
+        rebuilt = product.build_clustering_from_source_metadata_session(db)
+        plan = product.apply_pixiv_product_plan(
+            db, rebuilt, scope_key='album_epoch_regression',
+            source_mode='existing_source_metadata', apply=False,
+        )
+        product.apply_pixiv_product_plan(
+            db, rebuilt, scope_key='album_epoch_regression',
+            source_mode='existing_source_metadata', apply=True,
+            accepted_selection_fingerprint=plan['selection_fingerprint'],
+            accepted_product_fingerprint=plan['product_result_fingerprint'],
+            accepted_binding_fingerprint=plan['media_binding']['local_binding_fingerprint'],
+        )
+    redis_client._enabled = enabled
+    expected = {1, 2} if change == 'rollback' else set()
+    assert album_ids() == ids(client, 'MoonGarden') == expected
+    if change == 'source_update':
+        response = client.get(f'/api/albums/{album_id}/contents',
+                              params={'q': 'ReplacementGarden', 'limit': 100})
+        assert response.status_code == 200
+        assert {row['id'] for row in response.json()['media']} == ids(client, 'ReplacementGarden') == {1, 2}
 
 
 def test_uncached_album_source_text_matches_ordinary_search_owner_gate(album_api, actual_redis):
-    """Owner expectation retained, even though this is a newly discovered scope gap."""
+    """Retain the exact previously failing source-only counterexample."""
     client, factory, run, engine, album_id = album_api
     actual_redis[1]._enabled = False
     response = client.get(f'/api/albums/{album_id}/contents?q=MoonGarden&limit=100')
     assert response.status_code == 200, response.text
-    assert {item['id'] for item in response.json()['media']} == ids(client, 'MoonGarden')
+    assert {item['id'] for item in response.json()['media']} == ids(client, 'MoonGarden') == {1, 2}
+
+
+@pytest.mark.parametrize('query,rating', [
+    ('MoonGarden', None), ('MoonGarden MoonPetal', None),
+    ('MoonGarden -MoonPetal', None), ('LiteralAlbum -MoonGarden', None),
+    ('Literal*', None), ('does_not_exist', None), ('id:1', None),
+    ('LiteralAlbum', 'safe'), ('LiteralAlbum', 'questionable'),
+    ('', None), ('', 'safe'), ('', 'questionable'),
+    ('ReviewOnly', None),
+])
+def test_album_source_search_preserves_membership_pagination_and_defaults(
+    album_api, actual_redis, query, rating,
+):
+    from app.enums import RatingEnum
+    from app.models import Tag, SourceNameObservation
+    client, factory, run, engine, album_id = album_api
+    actual_redis[1]._enabled = False
+    with factory() as db:
+        album = db.get(Album, album_id)
+        album.media = [db.get(Media, ident) for ident in (1, 3, 4)]
+        child = Album(name='child survives text filtering')
+        album.children.append(child)
+        db.get(Media, 1).rating = RatingEnum.safe
+        db.get(Media, 3).rating = RatingEnum.questionable
+        db.get(Media, 4).rating = RatingEnum.explicit
+        tag = Tag(name='literalalbum')
+        db.get(Media, 1).tags.append(tag)
+        db.get(Media, 3).tags.append(tag)
+        db.add(SourceNameObservation(
+            source_metadata_record_id=101, provider='pixiv', observation_key='review-only',
+            media_id=1, source_work_id='910000001', source_page_index=0,
+            raw_name='ReviewOnly', normalized_name='reviewonly',
+            canonical_name_key='reviewonly', name_role='character',
+            source_field='ai_character_suggestion', requires_review=True, status='observed',
+        ))
+        db.commit()
+        child_id = child.id
+    params = {'q': query, 'limit': 1, 'sort': 'uploaded_at', 'order': 'asc'}
+    if rating:
+        params['rating'] = rating
+    global_response = client.get('/api/search', params={**params, 'limit': 100})
+    assert global_response.status_code == 200, global_response.text
+    expected = {row['id'] for row in global_response.json()['items']} & {1, 3, 4}
+    if query == 'MoonGarden':
+        assert {row['id'] for row in global_response.json()['items']} == {1, 2}
+        assert expected == {1}  # ID 2 matches the same source but is outside the album.
+    if query == 'ReviewOnly':
+        assert expected == set()
+        opted_in = client.get('/api/search', params={'q': query, 'include_source_needs_review': 1})
+        assert {row['id'] for row in opted_in.json()['items']} == {1}
+    collected = []
+    for page in range(1, len(expected) + 2):
+        response = client.get(f'/api/albums/{album_id}/contents', params={**params, 'page': page})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body['total_media'] == len(expected)
+        assert body['pages'] == max(1, len(expected))
+        assert [row['id'] for row in body['albums']] == [child_id]
+        collected.extend(row['id'] for row in body['media'])
+    assert collected == sorted(expected)
+    assert len(collected) == len(set(collected))
+
+
+@pytest.mark.parametrize('fragment', [
+    '实际命令：`C:/Users/kyloris/Documents/AnimeLocalBooru/venv/Scripts/python.exe -m pytest`',
+    r'实际命令：`C:\Users\kyloris\Documents\AnimeLocalBooru\venv\Scripts\python.exe -m pytest`',
+    'Authorization: bearer-value', 'cookie=private-value', 'api_key=private-value',
+])
+def test_current_public_report_rejects_machine_paths_and_existing_secrets(fragment):
+    from scripts.check_documentation_state import DocumentationStateError, validate_a2_public_text
+    with pytest.raises(DocumentationStateError, match='public_a2_artifact_redaction_failure'):
+        validate_a2_public_text(fragment, 'current-result-or-pr-body')
+
+
+@pytest.mark.parametrize('fragment', [
+    '[PR #153](https://github.com/kyloris0660/VIOLET/pull/153)',
+    '运行入口：scripts/check_documentation_state.py；结果：docs/reports/production-pixiv-a2-result.md',
+    '使用 `<repo-python> -m pytest`，完整路径与 argv 见私有收据。',
+])
+def test_current_public_report_accepts_https_relative_paths_and_placeholders(fragment):
+    from scripts.check_documentation_state import validate_a2_public_text
+    validate_a2_public_text(fragment, 'current-result-or-pr-body')
 
 
 def test_album_epoch_and_both_invalidation_paths_preserve_other_cache_contracts(monkeypatch):

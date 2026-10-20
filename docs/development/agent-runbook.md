@@ -78,16 +78,19 @@ dependency and process/session proof, no reparse traversal and no production
 or user-data deletion. Database cleanup uses quoted database-level statements,
 never deletion of cluster/base/WAL directories.
 
-The 2026-10-11 A2 round has a four-hour ceiling, zero provider calls and only
-cleanup, existing execution rules, #117/#118 and affected focused/real isolated
-PG/API regression. Freeze one business candidate, allow at most one concentrated
-formal correction within those two defects, and at most one necessary final
-documentation projection. A second failure or new-scope problem stops repair
-and is delivered to Lead. Finish the <=100,000,000-byte package and current
-temporary-resource cleanup, then stop. No full recomputation/copy/non-E2E,
-production apply or switch, reviewer/resolve, merge/main/force, A3 or mobile work.
-Report round cleanup/bounded_fixes/focused_validation separately from the three
-A2 flags, which remain false.
+The 2026-10-20 A2 round has a four-hour ceiling and zero provider calls.
+It authorizes album source-search wiring, review #119 public redaction, exact
+remaining-stock classification/cleanup, read-only fixed T1 inventory and native
+candidate/profile admission. One fresh isolated full copy is conditional on
+passing focused/real PG/API, native input/runtime, protection and remaining
+time/20 GB peak gates. Preserve policy-blocked six files without retry/bypass.
+Freeze one business candidate, allow at most one in-scope formal correction and
+one necessary documentation child, then one standard ZIP and cleanup/stop for
+Lead. New failures or comments do not expand scope. Original-production apply,
+switch, new-media writes, full non-E2E, provider, merge/main/force/reviewer/resolve,
+A3 and mobile work remain forbidden. Report the six round outcomes separately
+from all three false A2 flags. The evidence-lifetime conflict is a proposal only;
+do not weaken derive_result or retain entire verification copies permanently.
 
 ### Architecture overview
 

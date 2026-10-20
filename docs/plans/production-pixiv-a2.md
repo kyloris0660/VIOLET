@@ -1,19 +1,21 @@
-# A2 当前轮次：清理与 #117/#118 有界修复
+# A2 当前轮次：相册闭合、T1盘点与有条件新鲜副本
 
-本轮分支为 `codex/production-pixiv-a2`，PR [#153](https://github.com/kyloris0660/VIOLET/pull/153)。唯一当前机器状态为 `docs/state/current-phase.json`。2026-10-11 Owner任务与Lead裁决取代无限续修、旧副本续跑和全历史长期保留；总体A2目标不降低，target_met / safe_to_merge / route_approved均为false。
+唯一机器状态为 `docs/state/current-phase.json`。执行分支 `codex/production-pixiv-a2`、PR [#153](https://github.com/kyloris0660/VIOLET/pull/153)，总体仍是原A2第三步的生产落地与验收准备。
 
-本轮开始按2026-10-11 13:00 UTC保守计时，17:00 UTC硬停止，不通过续跑或子任务重置。目标是实际清理、现有规则、两项修复、affected focused和真实隔离PG/API、一次feature交付及一个<=100,000,000字节ZIP，随后等待Lead。允许一次限额内集中正式修正；第二次失败、新范围问题或不能确认的生产安全边界即停止修复并交付。
+项目所有者已转交《VIOLET-A2-相册闭合与副本验收执行任务-20261020.md》及同日Lead审批，批准下述有限轮次。开工2026-10-20 11:34:12 UTC，截止15:34:12 UTC；不以重启或续跑重置。完成即交付停止，不等待时窗耗尽。
 
-允许精确证明后的项目纯验证路径和历史临时库删除、已确认旧44db0da必要安全恢复、只读生产健康/身份/保护表对比，以及本轮新建小型fixture。禁止完整语义/角色/配对/图重算、完整副本、完整non-E2E、生产apply/候选切换、provider、schema扩展、merge/main/force/reviewer/resolve/A3/移动端。新评论只记录给Lead。
+1. 开工集中核对一次远端、工作树和运行身份，保持原生产可用；旧生产未运行时仅以已有safe-start恢复同一44db0da。保护用户导入及原图、人工资产、生产profile/anchor、Git和未合并修改。
+2. 读取已接受包及上轮空间收据，对约4.01GB待分类材料、297个命名Temp和17个历史库逐项证明消费者/可重建性，精确清理失效验证派生物。未知唯一原件仅阻塞自身；6个策略拒绝文件保持例外，不重试或绕过。数据库仅核对身份、会话后引用标识符DROP，禁止PG物理文件删除。
+3. 只修相册来源文字接线与#119公开脱敏。相册在已限定成员的query上复用普通搜索helper，保留默认来源资格、分级、AND/排除、分页总数及排序；不改语义规则。公开扫描只补当前报告/handoff/状态及本轮PR正文，保留密钥规则并避免HTTPS误匹配。
+4. 在一致只读T1快照中与原T0精确比较当前Media集合、旧ID删除/字段变化及新增work/page。冻结DeltaT1，分类真实缓存复用/新绑定/新获取与判断缺口，给出保留旧所有权的增量方案及2–3倍费用余量；本轮不进行增量请求或生产写入。
+5. 集中冻结一个业务候选，执行受影响focused和真实隔离PG/API，绑定HEAD、argv、退出码和原始失败。必要时至多一次本范围正式修正；第二次失败或新类型问题只交反例。保留#118必要回归，不重跑历史1247/142/88或完整non-E2E。
+6. 核验未变metadata、角色/判断原答、费用/尝试及语义核心，按现有契约实际进行当前原生准入。允许更新非生产candidate profile与精确登记；保存旧profile/hash与拒绝事实，不改原生产profile/anchor，不扩大差量或历史例外。
+7. 只有当前正式测试、原生准入、T0/T1与生产身份均通过，且剩余时间和总临时峰值满足，才以新鲜只读生产备份启动一次隔离完整副本。最多一个copy加一个确需oracle，媒体只读引用。适用的plan/apply/replay/rollback/repeated rollback/reapply、保护/恢复、80例及独立精度、真实Edge/240等逐门执行；新问题停在准确门禁。预计本轮不能完成或超过20GB时不启动，交确切命令与估算。
+8. 提交验收证据寿命最小方案：首次完整门禁、Lead/Owner接受记录和历史接受复核分开；仅提案，不将derive_result改成信任passed或单文件hash。临时库、Redis、输出和本次备份用后释放。
+9. 交付集中核对一次远端；第120条之后只登记。正常推送同一feature/PR，一个最终业务冻结和至多一必要文档投影，一个不超过100,000,000字节标准ZIP并一次流式核验，随后停止等待Lead。
 
-清理先核对真实用途、消费者、当前存在、进程/会话、硬链接和重解析点。使用逐路径/DB允许清单；不按模糊关键词删除、不跟随junction/symlink、不截断硬链接、不删除PG base/WAL物理路径。正式原图/缩略图、人工标签/相册/Entity、生产配置/anchor/稳定目录、源码/Git/环境/凭据以及唯一真实原始输入保留。旧f202d3d部分apply/replay断点明确放弃，下轮只能按最终候选使用新鲜原生产只读备份重新绑定。
+新临时材料总峰值上限20,000,000,000字节，包括数据库、dump、图/表输出、解包、测试媒体及归档；每个大动作前估算，禁止转盘规避。禁止原生产apply/切换/索引迁移、新metadata HTTP/LLM、改变scope/质量预期/身份资格/费用或attempt寿命、merge/main/force/reviewer/resolve/A3/移动端。
 
-每轮开工、交付各一次远端集中核对，无具体变化不得轮询。临时峰值默认20,000,000,000字节，含测试媒体、dump、归档、解包、临时DB；超过前须带峰值与替代方案停止。历史存量可先清理，新材料不得扩张。未来全量验收同时最多一完整副本和一必要oracle，用后删除；本轮不创建。用标准压缩、一次流式核验；确需解包最多一份并用后删除。当轮必要证据入包后删除临时库/输出；下一轮启动清掉已上传并接收的前轮本机材料。稳态只留简明文档、一个待审小ZIP及逐路径列明真实消费者的唯一资产。
+三个A2总标志始终false。分别报告cleanup、album_search、public_redaction、native_admission、copy_acceptance和new_media_inventory；子项通过不等于A2或生产通过。
 
-#117仅把album_contents纳入既有DB来源epoch与两条失效路径，保留其他缓存合同；不用手工清Redis/短TTL替代修复。真实相册URL覆盖缓存命中、来源更新、正式来源rollback、失效故障与无Redis。#118使公开apply、production replacement和独立rollback在guard读写前共用74125152事务锁，并populate_existing/行锁刷新run；锁留到调用者commit/rollback，不增加schema。两个真实PG连接受控交错，保存旧guard误用反例及等待后拒绝证据，并复核幂等、事务失败、外部支持和ownership控制。
-
-独立来源复审已接受15825角色、1929份validated raw；不得重新描述为9543来源待授权。原语义资格、cannot-link、阈值、固定分母、两条身份资格暂停、原失败/费用与logical attempt寿命不变；新增provider为零。未改变的原始来源可按既有可执行合同引用，当前完整副本/质量/恢复/Edge/240与正常EXE/18门仍需下一轮实际执行。
-
-业务候选冻结于8a717bd86ae9ffea199e95e3c2d78dc576bb3e2c。正式focused 16通过，真实PG/API 37通过、1失败，无skip/error/warning。相册apply_search_criteria仍为旧标签过滤，普通搜索使用来源检索；无Redis时MoonGarden相册为空而普通搜索返回{1,2}。严格一致性断言保留为待Lead裁决反例，没有扩展搜索实现、降低或跳过预期；正式修正额度使用0次。机制通过与完整接口未通过分别记账。完成一次必要文档投影、feature交付、单ZIP及用后清理后停止。
-
-历史原件按已接收包 `VIOLET-A2-阶段复审-20261005.zip` 引用：70,401,914字节，SHA256 `bec16dc227ecb9b164a568f1e39d8345b8a564ef34917fa589b85e0a05375867`。成员 `阶段结果.md`、`空间占用与待清理清单.md`、`manifest.json` 和 `evidence.tar.xz` 对应其实际旧HEAD；本轮保留成员索引，已删除旧本机ZIP，不递归再嵌入。旧1247/142/88与全套例外仍只属于其真实原命令，不转记当前全套通过。历史源码和各次失败、账本事实还可按交付HEAD `afc8c537150b42b6656e67f0dbc65d9c32a72f67` 的同路径Git对象查阅。
+已接受基线：交付27befb2d，业务8a717bd；15,825角色及1,929 validated raw资格保持。上一包SHA256 `dfdc422eb9c65dbdaa6e20bb36d9e610aaefc35a6b75d03b753057bdcbd5d8ad`，1,012,385字节；精确成员 `evidence/formal-real-pg-api.xml`、`evidence/remaining-assets-final-classification.json` 等保留原命令/HEAD。旧f202d3d部分apply/replay已废弃；旧全套及原始例外按原事实引用，不转记当前通过，不递归打包历史。

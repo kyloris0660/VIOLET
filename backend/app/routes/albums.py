@@ -20,7 +20,8 @@ from ..utils.album_utils import (get_album_popular_tags, get_album_rating,
                                  update_album_last_modified)
 from ..utils.cache import cache_response, invalidate_album_cache
 from ..utils.logger import logger
-from ..utils.search_parser import apply_search_criteria, parse_search_query
+from ..utils.search_parser import parse_search_query
+from ..services.source_assertion_search_service import apply_endpoint_equivalent_text_search
 
 router = APIRouter(prefix="/api/albums", tags=["albums"])
 
@@ -398,8 +399,8 @@ async def get_album_contents(
                 parsed['meta']['rating'] = []
             parsed['meta']['rating'].append({'value': rating_value, 'negated': False})
         
-        # Apply search criteria to media query
-        media_query = apply_search_criteria(media_query, parsed, db)
+        # Preserve album membership while using ordinary search's source eligibility.
+        media_query = apply_endpoint_equivalent_text_search(media_query, parsed, db)
     else:
         # Filter Rating (only if no tag query provided)
         if rating and rating != "explicit":

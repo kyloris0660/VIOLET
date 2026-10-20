@@ -129,13 +129,15 @@ there. The detailed operating runbook lives at
 - Reference reviewed baselines by archive SHA256 and exact member paths; do
   not recursively package history. Large table/graph/text projections are
   temporary evidence, regardless of their filename extension.
-- The 2026-10-11 A2 round allows cleanup, these existing rules, reviews #117/#118
-  and affected focused/isolated PG/API checks only, for at most four hours.
-  One concentrated in-scope formal correction is allowed; a second failure or
-  a new-scope issue stops repair. Deliver one business freeze and at most one
-  necessary documentation projection, then stop for Lead review. A2 flags
-  remain false. No full recomputation/copy/non-E2E/provider/production apply
-  or switch/merge/main/force/reviewer/resolve/A3/mobile work is authorized.
+- The 2026-10-20 A2 round authorizes album source-search wiring, review #119
+  public redaction, exact legacy classification/cleanup, read-only T1 inventory,
+  candidate native/profile admission, and one fresh isolated copy only after
+  focused/PG/API, protection, time and 20 GB peak gates pass. No provider calls,
+  full non-E2E, original-production apply/switch, new-scope writes, merge/main/
+  force/reviewer/resolve/A3/mobile. The original four-hour clock cannot reset.
+  Preserve the six policy-blocked measuring files without retry or bypass.
+  One in-scope formal correction and at most one documentation child are
+  allowed. Deliver one candidate/package and stop for Lead; all A2 flags stay false.
 
 ## Detailed references
 

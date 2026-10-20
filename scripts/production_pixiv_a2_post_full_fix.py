@@ -68,10 +68,10 @@ ALLOWED_FILES = frozenset({
     'tests/test_production_pixiv_a1_contract.py',
 })
 BOUNDED_ROUND_AUTHORIZATION = {
-    'owner_task': 'VIOLET-A2-清理与有界修复执行任务-20261011.md',
-    'owner_task_sha256': '91236d7cb132537cb28532cd776bf91e750a75ad633e436a0ac5ac5168d1c277',
-    'previous_delivery_head': 'afc8c537150b42b6656e67f0dbc65d9c32a72f67',
-    'scope': 'reviews117_118_and_existing_execution_rules',
+    'owner_task': 'VIOLET-A2-相册闭合与副本验收执行任务-20261020.md',
+    'owner_task_sha256': 'ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d',
+    'previous_delivery_head': '27befb2d8a35e2dfd5777df15bfc7c2a51f320df',
+    'scope': 'album_source_search_review119_and_bounded_candidate_copy_admission',
     'additional_full_invocations': 0,
     'provider_calls': 0,
     'production_acceptance_claimed': False,
@@ -82,6 +82,8 @@ BOUNDED_ROUND_FILES = frozenset({
     'backend/app/services/production_pixiv_service.py',
     'scripts/production_pixiv_a2_state.py',
     'tests/test_production_pixiv_reviews117_118.py',
+    'backend/app/routes/albums.py',
+    'scripts/check_documentation_state.py',
 })
 SOURCE_REPLAY_HEAD = '8aeefb5e3f785360ca8b0cd55de7674d6ea62c3f'
 REPLAY_SOURCE_FILES = frozenset({

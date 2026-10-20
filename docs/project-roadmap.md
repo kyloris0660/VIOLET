@@ -4,7 +4,7 @@
 
 总体路线仍为A2：固定全量Pixiv metadata与概念链进入原生产。PR #151与#152已接受并合并。
 唯一当前状态为`docs/state/current-phase.json`；本轮具体授权见`docs/plans/production-pixiv-a2.md`。
-2026-10-11仅清理、既有执行规则、#117/#118及受影响focused/隔离PG/API，新增provider调用为零；冻结交付后停止等待Lead。不执行全量副本、全套non-E2E、生产apply/切换、merge/main/force/reviewer/resolve/A3。累计USD30费用合同继续保留，预算余量不扩大本轮范围。已接收旧证据及时清理，历史事实按Git及已核验包引用。
+2026-10-20轮次批准相册来源检索与#119脱敏、剩余存量分类、T1只读盘点及当前候选原生准入；正式测试和准入、生产保护、剩余时间与20GB峰值全满足才执行一次新鲜隔离副本。四小时硬停止，交付后等待Lead；原生产apply/切换、完整non-E2E、provider、merge/main/force/reviewer/resolve/A3仍禁止。累计USD30费用合同不变，冻结原T0分母，新增媒体只交下一固定批次方案。已接收旧证据及时清理，六个政策拒绝文件保留例外。
 
 ## 历史 PX3 基线记录
 
