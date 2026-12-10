@@ -939,6 +939,8 @@ def apply_pixiv_product_plan(
             {key: value for key, value in replay.items() if key != "canonical_fingerprint"}
         )
         assert_public_safe_projection(replay)
+        if commit:
+            session.commit()
         return replay
 
     if existing is not None and existing.status not in {'active', 'rolled_back'}:
@@ -1162,12 +1164,15 @@ def rollback_pixiv_product_run(session: Session, run_key: str, *, commit: bool =
     if row is None:
         raise PixivProductIntegrationError("px3_product_run_not_found")
     if row.status == "rolled_back":
-        return {
+        replay = {
             "run_key": row.run_key,
             "status": "rolled_back",
             "rolled_back": True,
             "idempotent_replay": True,
         }
+        if commit:
+            session.commit()
+        return replay
     if row.status != 'active':
         raise PixivProductIntegrationError('px3_rollback_requires_active_run')
     guard = row.rollback_guard_json or {}

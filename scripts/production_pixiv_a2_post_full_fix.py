@@ -68,15 +68,16 @@ ALLOWED_FILES = frozenset({
     'tests/test_production_pixiv_a1_contract.py',
 })
 BOUNDED_ROUND_AUTHORIZATION = {
-    'owner_task': 'VIOLET-A2-相册闭合与副本验收执行任务-20261020.md',
-    'owner_task_sha256': 'ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d',
-    'previous_delivery_head': '27befb2d8a35e2dfd5777df15bfc7c2a51f320df',
-    'scope': 'album_source_search_review119_and_bounded_candidate_copy_admission',
+    'owner_task': 'VIOLET-A2-候选修复与完整副本验收任务-20261210.md',
+    'owner_task_sha256': '73d47b2ffa0fae1e6060389060a7605f9568091660726cb511fd175d5790938e',
+    'previous_delivery_head': '1041673112bb9af864d3f77dd639cc0e83aa50c0',
+    'scope': 'album_order_registry_bytes_review120_and_bounded_candidate_copy_admission',
     'additional_full_invocations': 0,
     'provider_calls': 0,
     'production_acceptance_claimed': False,
 }
 BOUNDED_ROUND_FILES = frozenset({
+    '.gitattributes',
     'AGENTS.md', 'backend/app/utils/cache.py',
     'backend/app/services/pixiv_product_integration_service.py',
     'backend/app/services/production_pixiv_service.py',

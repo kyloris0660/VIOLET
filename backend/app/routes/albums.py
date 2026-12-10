@@ -22,6 +22,7 @@ from ..utils.cache import cache_response, invalidate_album_cache
 from ..utils.logger import logger
 from ..utils.search_parser import parse_search_query
 from ..services.source_assertion_search_service import apply_endpoint_equivalent_text_search
+from .search import _has_query_order, _should_apply_external_sort
 
 router = APIRouter(prefix="/api/albums", tags=["albums"])
 
@@ -388,6 +389,7 @@ async def get_album_contents(
         blombooru_album_media.c.album_id == album_id
     ).options(selectinload(Media.tags))
     
+    parsed = {}
     # Apply tag filtering if query provided
     if q:
         parsed = parse_search_query(q)
@@ -420,14 +422,15 @@ async def get_album_contents(
         'last_modified': Media.id
     }
     
-    # Default to Media.id if key not found
-    media_sort_column = media_sort_mapping.get(sort, Media.id)
-    
-    # Apply Sort using column methods
-    if sort_order == "asc":
-        media_query = media_query.order_by(media_sort_column.asc())
+    if _has_query_order(parsed) and not _should_apply_external_sort(request, parsed, sort, order):
+        # The parser owns the primary order. Break ties for stable pagination.
+        media_query = media_query.order_by(Media.id.desc())
     else:
-        media_query = media_query.order_by(media_sort_column.desc())
+        primary = media_sort_mapping.get(sort, Media.id)
+        columns = (primary,) if primary is Media.id else (primary, Media.id)
+        media_query = media_query.order_by(None).order_by(*(
+            column.asc() if sort_order == "asc" else column.desc() for column in columns
+        ))
 
     # Get total count BEFORE pagination
     total_media = media_query.count()

@@ -206,6 +206,84 @@ def test_album_source_search_preserves_membership_pagination_and_defaults(
     assert len(collected) == len(set(collected))
 
 
+@pytest.mark.parametrize('q,external,expected', [
+    ('order:id_asc', {}, [1, 3, 4]),
+    ('order:id_asc', {'sort': 'uploaded_at', 'order': 'desc'}, [1, 3, 4]),
+    ('order:id_asc', {'sort': 'file_size', 'order': 'desc'}, [4, 1, 3]),
+    ('sort:filesize', {}, [4, 1, 3]),
+    ('', {'sort': 'file_size', 'order': 'asc'}, [3, 1, 4]),
+    ('', {'sort': 'last_modified', 'order': 'asc'}, [1, 3, 4]),
+    ('', {}, [4, 3, 1]),
+])
+def test_album_sort_precedence_and_equal_keys_across_pages(album_api, actual_redis, q, external, expected):
+    client, factory, _, _, album_id = album_api
+    actual_redis[1]._enabled = False
+    with factory() as db:
+        members = [db.get(Media, i) for i in (1, 3, 4)]
+        db.get(Album, album_id).media = members
+        for member, size in zip(members, (40, 10, 40)):
+            member.file_size = size
+        db.commit()
+    pages = []
+    for page in range(1, 5):
+        response = client.get(f'/api/albums/{album_id}/contents',
+                              params={'q': q, 'page': page, 'limit': 1, **external})
+        assert response.status_code == 200, response.text
+        content = response.json()
+        assert content['total_media'] == content['pages'] == 3
+        pages.extend(item['id'] for item in content['media'])
+    assert pages == expected
+
+
+@pytest.mark.parametrize('operation', ['apply', 'rollback'])
+@pytest.mark.parametrize('outer_end', [None, 'commit', 'rollback'])
+def test_idempotent_success_releases_only_its_own_transaction(real_api, operation, outer_end, monkeypatch, record_property):
+    from app.services.source_binding_revision import EPOCH
+    _, factory, result, engine = real_api
+    if engine.dialect.name != 'postgresql':
+        pytest.skip('two real PostgreSQL connections required')
+    key = result['run_key']
+    def snapshot(db):
+        tables = ('blombooru_source_concept_product_runs', 'blombooru_source_concept_product_media_bindings',
+                  'blombooru_source_concept_signals', 'blombooru_source_concept_evidence')
+        return [db.execute(text(f'SELECT count(*) FROM {t}')).scalar_one() for t in tables] + [
+            db.execute(text(f'SELECT revision FROM {EPOCH} WHERE id=1')).scalar_one()]
+
+    with factory() as setup:
+        if operation == 'rollback':
+            product.rollback_pixiv_product_run(setup, key)
+        before = snapshot(setup)
+    invalidations = []
+    monkeypatch.setattr(product, 'invalidate_source_concept_search_cache', lambda: invalidations.append(True))
+    with factory() as owner, factory() as contender:
+        owner_pid = owner.execute(text('SELECT pg_backend_pid()')).scalar_one()
+        contender_pid = contender.execute(text('SELECT pg_backend_pid()')).scalar_one()
+        assert contender_pid != owner_pid
+        kwargs = {} if outer_end is None else {'commit': False}
+        if operation == 'apply':
+            run = product.build_clustering_from_source_metadata_session(owner)
+            replay = product.apply_pixiv_product_plan(owner, run, scope_key='a1_regression',
+                        source_mode='repository_synthetic', apply=True, **kwargs)
+        else:
+            replay = product.rollback_pixiv_product_run(owner, key, **kwargs)
+        assert replay['idempotent_replay'] and replay['run_key'] == key
+        assert owner.in_transaction() == (outer_end is not None)
+        if outer_end is not None:
+            # A blocking acquisition must reach PostgreSQL's lock timeout while the owner is alive.
+            contender.execute(text("SET LOCAL lock_timeout='200ms'"))
+            from sqlalchemy.exc import OperationalError
+            with pytest.raises(OperationalError) as waited:
+                contender.execute(text('SELECT pg_advisory_xact_lock(74125152)'))
+            assert waited.value.orig.pgcode == '55P03'
+            record_property('blocking_connection_sqlstate', waited.value.orig.pgcode)
+            contender.rollback()
+            getattr(owner, outer_end)()
+        assert contender.execute(text('SELECT pg_try_advisory_xact_lock(74125152)')).scalar_one() is True
+        assert snapshot(contender) == before
+        assert invalidations == []
+        record_property('postgres_pids', f'{owner_pid},{contender_pid}')
+
+
 @pytest.mark.parametrize('fragment', [
     '实际命令：`C:/Users/kyloris/Documents/AnimeLocalBooru/venv/Scripts/python.exe -m pytest`',
     r'实际命令：`C:\Users\kyloris\Documents\AnimeLocalBooru\venv\Scripts\python.exe -m pytest`',
@@ -333,7 +411,8 @@ def test_real_pg_projection_mutators_wait_and_refresh_stale_run(real_api, operat
         assert db.query(SourceConceptProductRun).filter_by(run_key=key).one().status == 'active'
 
 
-@pytest.mark.parametrize('drift', ['provider', 'space', 'polling', 'old_copy', 'production_apply'])
+@pytest.mark.parametrize('drift', ['provider', 'space', 'polling', 'old_copy', 'production_apply',
+                                   'empty_round', 'deadline', 'reserve', 'environment_allowance'])
 def test_current_round_rules_reject_authority_or_resource_expansion(drift):
     from scripts.production_pixiv_a2_state import validate
     from scripts.check_documentation_state import DocumentationStateError
@@ -346,5 +425,9 @@ def test_current_round_rules_reject_authority_or_resource_expansion(drift):
     if drift == 'polling': changed['execution_round']['remote_checks']['polling'] = True
     if drift == 'old_copy': changed['execution_round']['old_partial_copy'] = 'resume_old_copy'
     if drift == 'production_apply': changed['authorities']['pixiv_apply'] = True
+    if drift == 'empty_round': changed['execution_round'] = {}
+    if drift == 'deadline': changed['execution_round']['deadline_utc'] = '2026-12-11T18:38:56Z'
+    if drift == 'reserve': changed['execution_round']['closeout_reserve_seconds'] = 0
+    if drift == 'environment_allowance': changed['execution_round']['environment_correction_allowance'] = 2
     with pytest.raises(DocumentationStateError):
         validate(changed, root)

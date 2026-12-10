@@ -4,17 +4,21 @@
   "authorization": "owner-20260929-section-2.2-impact-verification",
   "scope": "verified-launcher-runtime-metadata-live-source-revision-owned-business-chip-literal-component-and-source-git-release-gates",
   "files": {
+    ".gitattributes": {
+      "before_sha256": "1a1dbe176bc233b499d35a57db7513f2941c99ab9759f177830c9149be99005b",
+      "after_sha256": "0c33750decb87bf15e4aa520157f251afbd8ece157f42ef0c2c0e8a4c4c34874"
+    },
     "AGENTS.md": {
       "before_sha256": "f7a39f8b955f26b381b71cf83fde9ed34f2342245027ea33ba92d076897bf6a0",
-      "after_sha256": "42763aefa13da12d921ac7a5cca1103bab5b610caf32911d85d9b497ca9f7bea"
+      "after_sha256": "6a87acb0480efa47373bf4c1ec313bc763ecd1a3cecb0469da7710d3a433bed1"
     },
     "backend/app/routes/albums.py": {
       "before_sha256": "1db9e949433e254c53d596cc6577350a1365873ca662d466ae6371582e42f243",
-      "after_sha256": "5d03bed85649b767ecf1569288e60fd81f84efde1e6de753d7b68a3d5d1c9d8d"
+      "after_sha256": "4417d479d3b68de20c3145ac3b65329fa32c71ec19e422cd546b56ff9b33a888"
     },
     "backend/app/services/pixiv_product_integration_service.py": {
       "before_sha256": "47ff7e01bcc55ce2d77777f77689d32848a30510857d2181fa929e4811a97430",
-      "after_sha256": "d752074cad4595fe8968c990a4a4eede220bc34652026e0158ab984361d3135a"
+      "after_sha256": "4c7401092ea804a547ffb4f9610842d614ad449b085372a39b623cae0f393006"
     },
     "backend/app/services/production_pixiv_pair_correction.py": {
       "before_sha256": "ca118bcded130e1043e9ebd3afe245faf1211e51e29c1731b16990b1c124841f",
@@ -102,7 +106,7 @@
     },
     "scripts/production_pixiv_a2_post_full_fix.py": {
       "before_sha256": null,
-      "after_sha256": "eeaded2afefc4407e32e3033ab34d040f2829d7490a90a3f54eea3821e0b91e4"
+      "after_sha256": "8fe68030e9798869525e8b1508fd82eefd2d3035c61172de9058426bc13c9344"
     },
     "scripts/production_pixiv_a2_service_evidence.py": {
       "before_sha256": "26430a1baf3f2663871bc7d842ab9b23c560eca3cb96d16a2f4b9dc3262411b9",
@@ -110,7 +114,7 @@
     },
     "scripts/production_pixiv_a2_state.py": {
       "before_sha256": "b7be5d4b8b142f2b5353ce0f0e5a2beb1fdb256a9e3e58df63268ccdccf446bb",
-      "after_sha256": "41cb0d18bd958eca4e590d4b011fc356a94a0b4398e234262e7d93c6fda828e1"
+      "after_sha256": "09228bce054636c8222952bd245a4ca75af51bdcdc080cd203e5ce6774d7d75f"
     },
     "scripts/production_pixiv_budget_authority.py": {
       "before_sha256": "2094979b1c6e1427b81513e46128d6f136c660ca205215e7d841ce182a567744",
@@ -150,7 +154,7 @@
     },
     "tests/test_production_pixiv_a2_post_full_fix.py": {
       "before_sha256": null,
-      "after_sha256": "9ebbd257d5d4cfe6680d89dbb1c1b25c13a160ff5f5e2ea69cc061ee68faf366"
+      "after_sha256": "6fe8144410ffdb58c6442e64acc651e0cfb37913516ec22bfe30ad3ffdbd7bd6"
     },
     "tests/test_production_pixiv_adjudication.py": {
       "before_sha256": "797bb70fd86cf43fb017ffcbeae051537678b03f4ed2300d35f7279281cd1b52",
@@ -198,7 +202,7 @@
     },
     "tests/test_production_pixiv_reviews117_118.py": {
       "before_sha256": null,
-      "after_sha256": "a434c79d1918c6b1afe80bf9961895ec2029aaa7aa8bec8925949b02068dab1c"
+      "after_sha256": "7e74ee9c79cc54158ea92c272794134bc1ce9f83cf92c77ae5f51168081fb453"
     },
     "tests/test_production_pixiv_role_coverage.py": {
       "before_sha256": "f2fbbfef8aedca3f1bc238f26d8bb740c581e11b73f00fb80c70317d4b63edec",
@@ -237,10 +241,10 @@
     "identity_policy_expansion_authorized": false
   },
   "bounded_round": {
-    "owner_task": "VIOLET-A2-相册闭合与副本验收执行任务-20261020.md",
-    "owner_task_sha256": "ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d",
-    "previous_delivery_head": "27befb2d8a35e2dfd5777df15bfc7c2a51f320df",
-    "scope": "album_source_search_review119_and_bounded_candidate_copy_admission",
+    "owner_task": "VIOLET-A2-候选修复与完整副本验收任务-20261210.md",
+    "owner_task_sha256": "73d47b2ffa0fae1e6060389060a7605f9568091660726cb511fd175d5790938e",
+    "previous_delivery_head": "1041673112bb9af864d3f77dd639cc0e83aa50c0",
+    "scope": "album_order_registry_bytes_review120_and_bounded_candidate_copy_admission",
     "additional_full_invocations": 0,
     "provider_calls": 0,
     "production_acceptance_claimed": false

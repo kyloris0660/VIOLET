@@ -129,12 +129,12 @@ there. The detailed operating runbook lives at
 - Reference reviewed baselines by archive SHA256 and exact member paths; do
   not recursively package history. Large table/graph/text projections are
   temporary evidence, regardless of their filename extension.
-- The 2026-10-20 A2 round authorizes album source-search wiring, review #119
-  public redaction, exact legacy classification/cleanup, read-only T1 inventory,
+- The 2026-12-10 A2 round authorizes album ordering, registration bytes, review
+  #120 idempotent transaction closure, exact legacy cleanup, read-only T2 inventory,
   candidate native/profile admission, and one fresh isolated copy only after
   focused/PG/API, protection, time and 20 GB peak gates pass. No provider calls,
   full non-E2E, original-production apply/switch, new-scope writes, merge/main/
-  force/reviewer/resolve/A3/mobile. The original four-hour clock cannot reset.
+  force/reviewer/resolve/A3/mobile. The six-hour clock includes 30 minutes for delivery.
   Preserve the six policy-blocked measuring files without retry or bypass.
   One in-scope formal correction and at most one documentation child are
   allowed. Deliver one candidate/package and stop for Lead; all A2 flags stay false.

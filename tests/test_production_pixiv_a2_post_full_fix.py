@@ -126,6 +126,20 @@ def test_post_full_source_contract_preserves_actual_full_baseline(tmp_path, monk
     assert result['registered_files'] == sorted(contract.ALLOWED_FILES)
 
 
+def test_registry_requires_exact_lf_blob_even_when_json_is_equivalent(tmp_path, monkeypatch):
+    repo, git, base, _, registry, path = _fixture(tmp_path, monkeypatch)
+    original = (json.dumps(registry, indent=2) + '\n').encode('utf-8')
+    path.write_bytes(original)
+    git('add', contract.REGISTRY)
+    git('commit', '-qm', 'multiline LF registry')
+    candidate = git('rev-parse', 'HEAD')
+    contract.verify_registered_delta(repo, base, candidate)
+    path.write_bytes(original.replace(b'\n', b'\r\n'))
+    assert json.loads(path.read_bytes()) == registry
+    with pytest.raises(ValueError, match='post_full_registry_live_binding'):
+        contract.verify_registered_delta(repo, base, candidate)
+
+
 @pytest.mark.parametrize('change', ['extra_runtime', 'extra_config', 'wrong_before', 'wrong_after',
                                    'missing_file', 'wrong_scope', 'legacy_scope', 'revision_only_scope',
                                    'unauthorized_round', 'uncommitted_registry', 'live_source'])

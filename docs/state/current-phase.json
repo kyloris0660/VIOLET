@@ -29,7 +29,7 @@
     "legacy_main_documentation_check": "a1_live_branch",
     "legacy_permission_fields": "原执行代理阶段字段保留；不否定39号已接受、已合并及发布对齐授权，也不授予再次merge或推main权限。"
   },
-  "current_status": "PRODUCTION_PIXIV_A2_FROZEN_ALBUM_ORDER_GATE_FAILED",
+  "current_status": "PRODUCTION_PIXIV_A2_CANDIDATE_REPAIR_AND_T2",
   "target_met": false,
   "safe_to_merge": false,
   "route_approved": false,
@@ -57,20 +57,13 @@
     "confirmed_entity_write": false
   },
   "completed_checkpoints": [
-    "2026-10-20开工：本地与远端27befb2d一致，main仍2b742ca3，PR153 OPEN/非Draft，119条未resolve线程；#119已由Lead批准，CI结果为空不记通过。",
-    "Owner同日任务取代旧轮动作限制；本轮11:34:12Z开始、15:34:12Z硬停止，20GB新临时峰值，零provider、一次正式集中修正、单业务冻结和至多一文档投影。",
-    "旧44db0da开工未运行；源码与profile未变，现有safe-start控制器preflight/start成功，8012健康、数据库/模式兼容，read ON/apply OFF。",
-    "已接受旧包dfdc422e中的缓存版本与#118互斥成果；原生相册MoonGarden失败和#119路径泄漏是本轮明确修复范围，历史53/1不转记为当前测试。",
-    "业务候选4c936e10冻结，56项精确源码登记；相册接入既有helper，公开文档扫描覆盖正反斜线路径与原密钥规则。",
-    "正式focused初次12 passed/4环境setup errors；唯一集中修正仅设置子进程TEMP，受影响4项通过，同一HEAD合计16项通过。",
-    "同一HEAD真实隔离PG/Redis/API 57 passed/2 failed/0 errors/0 skipped；MoonGarden、六种来源URL缓存更新/回滚/重应用和两条真实互斥均通过；两例排序失败如实保留。",
-    "T1一致只读快照20日19:52:42+08:00：当前38114、T0交集38114、删除0、新增0、Media字段变化0、581条原来源记录字段变化；旧fixed scope指纹一致。",
-    "旧17库只读用途/原始payload摘要与三份旧package结构核对已采集；正式失败后停止未完成的文件leaf扫描，旧文件/库删除均0，六项政策例外保持原样。",
-    "交付集中远端核对：main未变，PR153仍OPEN/非Draft/119条未resolve，#119在列，无第120条；CI无结果，未冒充通过。",
-    "交付只读核对20张保护表与T1完全一致，无本轮遗留DB会话；旧44db0da健康运行，production profile/anchor/账本/debug.log与开工或上轮已核验SHA一致，T0独立锚点核验通过。",
-    "交付追加反例：登记文件live 14034字节/Git 13786字节，248处CRLF，归一后内容相同但原字节契约拒绝；不改严格门禁、不修正或重验。"
+    "12 月 10 日开工时功能分支和 PR #153 指向 1041673，main 指向 2b742ca。120 条线程未解决。原生产 44db0da 已使用既有安全启动入口恢复服务。",
+    "已找到历史 T0、角色与 metadata 原件、判断及费用账本。10 月 20 日交付位置仍有包外收据，原 ZIP 缺失。",
+    "固定六小时窗口。正式测试、当前原生运行与来源、T2、生产保护和资源余量均为新鲜副本的前置门槛。",
+    "T2 的 38114 条 Media 与原 T0 名单相同。旧媒体新增 8454 条 Pixiv 来源记录，581 条原记录发生变化。登记来源有限枚举 1000 项，发现 93 个未登记文件名、5 项属性变化。",
+    "已核对 598 个历史路径和 17 个旧库。删除 46 个精确验证对象，逻辑量 275239818 字节。删除一个与保留库逻辑内容一致的旧验证库，逻辑量 115717811 字节。"
   ],
-  "next_required_checkpoint": "Lead复审本候选、两条排序反例、已完成T1与未完成清理；明确下一轮排序处理与未完成存量范围后才继续。",
+  "next_required_checkpoint": "完成候选验证及有条件的一次新鲜隔离副本，交 Lead 复审。",
   "durable_links": [
     {
       "label": "A2实施方案",
@@ -324,17 +317,17 @@
       "operator": "执行代理依据项目所有者授权完成"
     }
   ],
-  "updated_at": "2026-10-20T12:20:43.412388+00:00",
+  "updated_at": "2026-12-10T12:53:24.906472+00:00",
   "production_candidate_head": "44db0da0c1df2fe38434cacc57308f2c0e33ec0f",
   "result_path": "docs/reports/production-pixiv-a2-summary.json",
-  "active_blocker": "正式PG/API 57 passed、2 failed：通配词与questionable分级的相册分页收集顺序[3,1]不符升序[1,3]；一次TEMP执行配置修正已用，按第二次正式失败规则冻结。未启动原生全量准入、完整副本或遗留删除。 交付只读源码核对另外拒绝a2_post_full_registry_live_binding：登记工作区CRLF/Git LF原字节不同；behavior carry-forward为false。未进行第二次修正，提交Lead。",
+  "active_blocker": "相册分页、登记原字节和幂等事务在本轮冻结后须分别验证。当前没有可授权启动完整副本的结果。",
   "execution_round": {
-    "owner_task": "VIOLET-A2-相册闭合与副本验收执行任务-20261020.md",
-    "owner_task_sha256": "ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d",
-    "lead_decision": "VIOLET-A2-本轮审批与收尾路线-20261020.md",
-    "started_at_utc": "2026-10-20T11:34:12Z",
-    "deadline_utc": "2026-10-20T15:34:12Z",
-    "unattended_limit_seconds": 14400,
+    "owner_task": "VIOLET-A2-候选修复与完整副本验收任务-20261210.md",
+    "owner_task_sha256": "73d47b2ffa0fae1e6060389060a7605f9568091660726cb511fd175d5790938e",
+    "lead_decision": "VIOLET-A2-停顿后复审与收尾裁决-20261210.md",
+    "started_at_utc": "2026-12-10T12:38:56Z",
+    "deadline_utc": "2026-12-10T18:38:56Z",
+    "unattended_limit_seconds": 21600,
     "temporary_peak_limit_bytes": 20000000000,
     "provider_calls": 0,
     "old_partial_copy": "abandoned_fresh_backup_required",
@@ -344,23 +337,28 @@
     "new_media_inventory_readonly": true,
     "remote_checks": {
       "opening": 1,
-      "delivery": 1,
+      "delivery": 0,
       "polling": false
     },
-    "cleanup": "partial_inventory_only_no_legacy_deletions_stop_rule",
-    "album_search": "source_sets_pass_two_sort_order_controls_failed",
-    "public_redaction": "eight_controls_public_documents_and_prepared_PR_body_passed",
-    "native_admission": "profile_pin_updated_delivery_registry_raw_binding_failed_full_native_not_started",
-    "copy_acceptance": "not_started_formal_pg_api_gate_failed",
-    "new_media_inventory": "t1_frozen_38114_intersection_delta_zero_581_source_changes",
-    "focused_validation": "same_head_12_pass_then_4_affected_pass_after_one_TEMP_correction",
+    "cleanup": "verified_598_historical_paths_46_objects_and_one_exact_duplicate_database_removed",
+    "album_search": "implemented_awaiting_formal",
+    "public_redaction": "pending_current_candidate_evidence",
+    "native_admission": "pending_current_candidate_evidence",
+    "copy_acceptance": "pending_current_candidate_evidence",
+    "new_media_inventory": "t2_38114_zero_new_media_8454_new_pixiv_records_581_changed_old_records",
+    "focused_validation": "pending_current_candidate_evidence",
     "formal_correction_allowance": 1,
-    "formal_corrections_used": 1,
+    "formal_corrections_used": 0,
     "stop_after_delivery": true,
-    "delivery_binding": "one_business_freeze_and_at_most_one_document_projection"
+    "delivery_binding": "one_business_freeze_and_at_most_one_document_projection",
+    "lead_decision_sha256": "8e62d5b3ed2d2b969c8694907345ad694e5ff75fb439356a68bcd6b4b816c6ca",
+    "closeout_reserve_seconds": 1800,
+    "environment_correction_allowance": 1,
+    "environment_corrections_used": 0,
+    "review120": "implemented_awaiting_two_connection_test"
   },
   "historical_state_reference": {
-    "head": "27befb2d8a35e2dfd5777df15bfc7c2a51f320df",
+    "head": "1041673112bb9af864d3f77dd639cc0e83aa50c0",
     "path": "docs/state/current-phase.json",
     "no_historical_result_relabelled": true
   },

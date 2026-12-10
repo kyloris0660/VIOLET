@@ -31,15 +31,17 @@ def validate(state, root):
         'bounded_llm_adjudication':True,'pixiv_apply':True,'merge':False,'push_main':False,
         'additional_reviewer':False,'original_file_mutation':False,'confirmed_entity_write':False}
     round_state = state.get('execution_round')
-    require(isinstance(round_state, dict), 'round_authorization')
+    require(isinstance(round_state, dict) and bool(round_state), 'round_authorization')
     expected_authorities = historical_authorities
     if round_state:
         expected_authorities = {**historical_authorities, 'additive_migration': False,
                                 'bounded_llm_adjudication': False, 'pixiv_apply': False}
-        require(round_state.get('owner_task') == 'VIOLET-A2-相册闭合与副本验收执行任务-20261020.md'
-                and round_state.get('owner_task_sha256') == 'ff3d7cc02d2d0ec1f82e83f2ccc27ee1308d3347780d5f92342868a547dbd29d', 'round_authorization')
+        from scripts.production_pixiv_a2_post_full_fix import BOUNDED_ROUND_AUTHORIZATION
+        require(all(round_state.get(k) == BOUNDED_ROUND_AUTHORIZATION[k]
+                    for k in ('owner_task', 'owner_task_sha256')), 'round_authorization')
         require(round_state.get('temporary_peak_limit_bytes') == 20_000_000_000, 'round_space_limit')
-        require(round_state.get('unattended_limit_seconds') == 14_400, 'round_time_limit')
+        require(round_state.get('unattended_limit_seconds') == 21_600
+                and round_state.get('closeout_reserve_seconds') == 1_800, 'round_time_limit')
         require(round_state.get('provider_calls') == 0 and state.get('target_met') is False, 'round_acceptance_boundary')
         require(round_state.get('old_partial_copy') == 'abandoned_fresh_backup_required'
                 and round_state.get('isolated_copy_authorized') is True
@@ -50,8 +52,11 @@ def validate(state, root):
         require(set(remote) == {'opening', 'delivery', 'polling'}
                 and remote['opening'] == 1 and type(remote['delivery']) is int
                 and remote['delivery'] in (0, 1) and remote['polling'] is False, 'round_remote_boundary')
-        require(round_state.get('started_at_utc') == '2026-10-20T11:34:12Z'
-                and round_state.get('deadline_utc') == '2026-10-20T15:34:12Z', 'round_deadline_not_reset')
+        require(round_state.get('started_at_utc') == '2026-12-10T12:38:56Z'
+                and round_state.get('deadline_utc') == '2026-12-10T18:38:56Z', 'round_deadline_not_reset')
+        require(round_state.get('environment_correction_allowance') == 1
+                and type(round_state.get('environment_corrections_used')) is int
+                and round_state['environment_corrections_used'] in (0, 1), 'round_environment_boundary')
         require(round_state.get('formal_correction_allowance') == 1
                 and type(round_state.get('formal_corrections_used')) is int
                 and round_state['formal_corrections_used'] in (0, 1)
@@ -89,7 +94,7 @@ def render(state):
                  f"- 分支：`{state['branch']}`；PR：`{state.get('pr_number')}`。",
                  f"- 业务候选：`{state['candidate_head']}`；A2三个标志均为false。",
                  f"- 本轮授权：{round_state['owner_task']}。",
-                 '- 本轮相册来源检索、#119脱敏、存量分类、T1只读盘点和当前候选准入；满足全部前置条件才执行一次新鲜副本。', '',
+                 '- 本轮处理相册分页、登记原字节、#120 幂等事务、T2 只读盘点和存量分类。通过正式测试及原生准入后才验收新鲜副本。', '',
                  '## 本轮事实', '']
         lines += ['- ' + item for item in state['completed_checkpoints']]
         lines += ['', '## 当前阻断与停止点', '', state['active_blocker'], '',
@@ -98,7 +103,7 @@ def render(state):
                   '- 正式focused/PG/API与原生准入通过，且剩余时间和20GB峰值满足时才启动完整副本；否则交付确切下一命令。',
                   '- 不跑完整non-E2E、不调用provider、不启动新增媒体写入、不apply或切换原生产。',
                   '- 不merge/main/force/reviewer/resolve/A3；开工与交付各一次远端核对。',
-                  '- 无人值守四小时；正式验证仅一次集中修正额度，第二次失败即交付。',
+                  '- 本轮上限六小时，保留三十分钟交付。环境和正式业务验证各有一次修正额度，第二次正式失败或新类别问题即停止该链。',
                   '- 临时峰值20,000,000,000字节；一个≤100,000,000字节待审ZIP；当轮临时材料用后清理。',
                   '- 历史结果按已核验包SHA和精确成员引用，不转记为本候选完整验收。', '',
                   '## 保护与证据', '',
