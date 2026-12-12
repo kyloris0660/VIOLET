@@ -143,6 +143,59 @@ ENGINEERING_PROJECTIONS = frozenset({
     'docs/phase-contracts.md', 'docs/reports/production-pixiv-a2-result.md',
     'docs/reports/production-pixiv-a2-summary.json',
 })
+R21_ROUND_AUTHORIZATION = {
+    'owner_task': 'VIOLET-A2-R2.1-最终交付与合并.md',
+    'owner_task_sha256': 'c0de5b52504b006dd459c2a1246680787d98e171cb35c2e2d4e6eabeff74881c',
+    'bundle_sha256': 'a2e8c70d4d6843bc21af93e4875fbdccb27b3005058215c95f9f1afc51b836d2',
+    'previous_delivery_head': '197c7a8e56ac936fb862303384ed82dc46d34fa2',
+    'previous_business_head': '433bc3dd48937d16325c49f492ecf9dc7bacdf54',
+    'accepted_mainline_base': '2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d',
+    'round_id': 'a2-r21-20261213-000058',
+    'started_at_utc': '2026-12-12T16:00:58.8449690Z',
+    'advancement_cutoff_utc': '2026-12-13T14:00:58.8449690Z',
+    'deadline_utc': '2026-12-13T16:00:58.8449690Z',
+    'unattended_limit_seconds': 86_400,
+    'closeout_reserve_seconds': 7_200,
+    'temporary_peak_limit_bytes': 20_000_000_000,
+    'review_package_limit_bytes': 100_000_000,
+    'provider_calls': 0,
+    'new_media_imports': 0,
+    'additional_full_invocations': 0,
+    'unpublished_candidate_replacement_limit': 1,
+    'isolated_copy_limit': 1,
+    'P1': True,
+    'scope_fingerprint': '7e3db56668de893bfdde03dc979f16931954746c80c54f88bc41431667d30042',
+    'replace_only': 'scv2-px3:762dd305bc4c468ae65df18213f5861f',
+    'approved_projection': 'scv2-px3:61bf88218dee4f1236e155ee9ea10862',
+    'controlled_production_window_limit': 1,
+    'necessary_rehearsed_recovery_limit': 1,
+    'production_requires_all': list(ENGINEERING_ROUND_AUTHORIZATION['production_requires_all']),
+    'M1': True,
+    'repository': 'kyloris0660/VIOLET',
+    'pr_number': 153,
+    'merge_attempt_limit': 1,
+    'merge_requires_all': ['verified_production_delivery', 'separate_final_review_go',
+                           'exact_reviewed_head_and_base', 'required_checks_and_repository_rules'],
+    'stop_after_delivery': True,
+}
+R21_PRIOR_REGISTRY_SHA256 = '3f5f5355220bf651824df60b197f09e23ed66854d4b12ea77a5292d7aa054b19'
+R21_REVIEW89 = 'tests/test_production_pixiv_review89.py'
+R21_REVIEW89_BEFORE = 'b89ba8dab58b3c6c265ad9e6d165a4c89d555f7ef4ecfe3c5a21dcd348faec2c'
+R21_BUDGET = 'backend/app/services/source_concept_budget.py'
+R21_SERVICE = 'backend/app/services/production_pixiv_service.py'
+R21_SOURCE_PINS = {
+    R21_BUDGET: (RELEASE_GATE_SOURCE_DELTAS[R21_BUDGET]['after_sha256'],
+                 '717a3fe4497ce0a6a562380672c2b6dbe9d3972a400da6b9cbfe588b9772cf99'),
+    R21_SERVICE: ('e18c4e6dd222073ac85d6c3cb67a12381a72a240fb1cf4cefaf89103b1e53fde',
+                  '3cff3d3bd34e79f4ca62c63e70445ddc2cab090a9d08214bc0723848f026d224'),
+}
+R21_FILES = frozenset({
+    'AGENTS.md', R21_REVIEW89, R21_BUDGET, R21_SERVICE, 'tests/test_source_concept_task_budget.py',
+    'scripts/production_pixiv_a2_post_full_fix.py', 'scripts/production_pixiv_a2_state.py',
+    'scripts/check_documentation_state.py', 'tests/test_production_pixiv_a2_post_full_fix.py',
+    'tests/test_production_pixiv_a2.py', 'tests/test_production_pixiv_review60.py',
+    'tests/test_production_pixiv_release_inputs.py', 'tests/test_production_pixiv_a2_api.py',
+})
 SOURCE_REPLAY_HEAD = '8aeefb5e3f785360ca8b0cd55de7674d6ea62c3f'
 REPLAY_SOURCE_FILES = frozenset({
     'scripts/run_production_pixiv_a2_concepts.py', 'scripts/run_production_pixiv_a2_metadata.py',
@@ -226,7 +279,8 @@ def verify_source_replay_carry_forward(root, *, candidate, prior_head, command, 
         result = run_trusted_git_bytes(root, args, git=git)
         require(result.returncode == 0, 'source_replay_git_operation')
         return result.stdout
-    verify_registered_delta(root, BASELINE, candidate)
+    registration = verify_registered_delta(root, BASELINE, candidate)
+    require(not registration.get('r21_round'), 'source_replay_r21_native_required')
     require(prior_head == SOURCE_REPLAY_HEAD and candidate != prior_head
             and operation('rev-parse', 'HEAD').decode().strip() == candidate
             and operation('merge-base', prior_head, candidate).decode().strip() == prior_head,
@@ -320,7 +374,7 @@ def _engineering_paths(command, base, tip):
     return {path.decode('utf-8') for path in records[1::2]}
 
 
-def _verify_engineering_delta(command, candidate, raw):
+def _verify_engineering_delta(command, candidate, raw, *, head=None):
     from scripts.check_production_pixiv_a2 import require
     previous = ENGINEERING_ROUND_AUTHORIZATION['previous_delivery_head']
     require(command('rev-list', '--parents', '-1', candidate).decode().split() == [candidate, previous],
@@ -328,7 +382,8 @@ def _verify_engineering_delta(command, candidate, raw):
     paths = _engineering_paths(command, previous, candidate)
     require(paths - ENGINEERING_PROJECTIONS == ENGINEERING_ROUND_FILES | {REGISTRY},
             'post_full_engineering_scope')
-    head = command('rev-parse', 'HEAD').decode().strip()
+    if head is None:
+        head = command('rev-parse', 'HEAD').decode().strip()
     if head != candidate:
         require(command('rev-list', '--parents', '-1', head).decode().split() == [head, candidate]
                 and _engineering_paths(command, candidate, head) <= ENGINEERING_PROJECTIONS,
@@ -340,11 +395,130 @@ def _verify_engineering_delta(command, candidate, raw):
             'post_full_engineering_exact_registration')
 
 
-def verify_registered_delta(root, baseline, candidate):
+def r21_registry_bytes(previous_raw, before, after):
+    """Extend D0's pinned registration with one exact Git-blob increment."""
     from scripts.check_production_pixiv_a2 import require
-    from scripts.trusted_git import (_assert_no_alias_components,
-                                    resolve_trusted_git_executable, run_trusted_git_bytes)
-    root = Path(root).resolve(strict=True)
+    digest = lambda data: hashlib.sha256(data).hexdigest()
+    require(digest(previous_raw) == R21_PRIOR_REGISTRY_SHA256, 'post_full_r21_prior_registry')
+    record = json.loads(previous_raw)
+    require(set(before) == set(after) and set(before) - ENGINEERING_PROJECTIONS == R21_FILES
+            and set(record['files']) == ALLOWED_FILES | BOUNDED_ROUND_FILES
+            and R21_REVIEW89 not in record['files'], 'post_full_r21_file_set')
+    delta = {}
+    for name in sorted(before):
+        first, last = digest(before[name]), digest(after[name])
+        require(first != last, 'post_full_r21_unchanged_file')
+        if name in R21_SOURCE_PINS:
+            require((first, last) == R21_SOURCE_PINS[name], 'post_full_r21_protected_module')
+        delta[name] = {'before_sha256': first, 'after_sha256': last}
+        if name == R21_REVIEW89:
+            require(first == R21_REVIEW89_BEFORE, 'post_full_r21_review89_preimage')
+            record['files'][name] = delta[name]
+        elif name in R21_FILES:
+            require(record['files'][name]['after_sha256'] == first, 'post_full_r21_predecessor_blob')
+            record['files'][name]['after_sha256'] = last
+    record['r21_round'] = R21_ROUND_AUTHORIZATION
+    record['r21_delta'] = {'previous_registry_sha256': digest(previous_raw), 'files': delta}
+    return (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+
+
+def _verify_r21_delta(command, candidate, raw):
+    from scripts.check_production_pixiv_a2 import require
+    auth = R21_ROUND_AUTHORIZATION
+    d0, c0 = auth['previous_delivery_head'], auth['previous_business_head']
+    prior = command('show', d0 + ':' + REGISTRY)
+    _verify_engineering_delta(command, c0, prior, head=d0)
+    require(command('rev-list', '--parents', '-1', candidate).decode().split() == [candidate, d0],
+            'post_full_r21_parent')
+    paths = _engineering_paths(command, d0, candidate)
+    require(paths - ENGINEERING_PROJECTIONS == R21_FILES | {REGISTRY}, 'post_full_r21_scope')
+    paths.remove(REGISTRY)
+    images = [{name: command('show', commit + ':' + name) for name in paths}
+              for commit in (d0, candidate)]
+    require(raw == r21_registry_bytes(prior, *images), 'post_full_r21_exact_registration')
+
+    # Only a merge of H into the fixed main base may follow the single C[/D]
+    # chain. A renamed feature branch, reordered parents or different tree fail.
+    head = command('rev-parse', 'HEAD').decode().strip()
+    tip = head
+    if command('rev-parse', '--abbrev-ref', 'HEAD').strip() == b'main':
+        parents = command('rev-list', '--parents', '-1', head).decode().split()
+        base = auth['accepted_mainline_base']
+        require(len(parents) == 3 and parents[:2] == [head, base]
+                and command('rev-parse', 'refs/remotes/origin/main').decode().strip() == head
+                and command('merge-base', base, candidate).decode().strip() == base
+                and command('rev-parse', head + '^{tree}') == command('rev-parse', parents[2] + '^{tree}'),
+                'post_full_r21_merge')
+        tip = parents[2]
+    if tip != candidate:
+        require(command('rev-list', '--parents', '-1', tip).decode().split() == [tip, candidate]
+                and _engineering_paths(command, candidate, tip) <= ENGINEERING_PROJECTIONS,
+                'post_full_r21_document_successor')
+    return {'reviewed_head': tip, 'merge_head': head if head != tip else None}
+
+
+def _check_r21_runtime(command, candidate, runtime_head, proof):
+    """Recompute detached R from C. No local profile or fetchable R is needed."""
+    import re
+    from scripts.check_production_pixiv_a2 import require
+    from scripts.production_pixiv_runtime_snapshot import REGISTRY as relocation, _deployment_registry, _json_bytes
+    require(all(isinstance(oid, str) and re.fullmatch('[0-9a-f]{40}', oid)
+                for oid in (candidate, runtime_head)) and isinstance(proof, dict)
+            and set(proof) == {'git_timestamp', 'stable_fields_sha256'}
+            and re.fullmatch(r'[0-9]{10} [+-][0-9]{4}', proof['git_timestamp'])
+            and re.fullmatch('[0-9a-f]{64}', proof['stable_fields_sha256']), 'post_full_r21_runtime_proof')
+    def oid(kind, data):
+        return hashlib.sha1(f'{kind} {len(data)}\0'.encode() + data).digest()
+    source = json.loads(command('show', candidate + ':' + relocation))
+    moved = _deployment_registry(source, {})
+    moved['candidate_profile']['stable_fields_sha256'] = proof['stable_fields_sha256']
+    new = oid('blob', _json_bytes(moved))
+    # Replace precisely one existing binary tree entry per level.
+    for path in (relocation, 'docs/state', 'docs'):
+        parent, _, name = path.rpartition('/')
+        raw = command('cat-file', 'tree', candidate + (':' + parent if parent else '^{tree}'))
+        marker = (b'100644 ' if path == relocation else b'40000 ') + name.encode() + b'\0'
+        old = bytes.fromhex(command('rev-parse', candidate + ':' + path).decode().strip())
+        require(raw.count(marker + old) == 1, 'post_full_r21_runtime_tree')
+        new = oid('tree', raw.replace(marker + old, marker + new))
+    identity = command('show', '-s', '--format=%cn <%ce>', candidate).rstrip(b'\n')
+    stamp = identity + b' ' + proof['git_timestamp'].encode()
+    commit = (b'tree ' + new.hex().encode() + b'\nparent ' + candidate.encode() + b'\nauthor ' + stamp
+              + b'\ncommitter ' + stamp + b'\n\nBind fixed deployment directory for ' + candidate.encode() + b'\n')
+    require(oid('commit', commit).hex() == runtime_head, 'post_full_r21_runtime_commit')
+
+
+def r21_runtime_proof(root, candidate, runtime_head):
+    """Record just the two variable fields of an already verified deployment."""
+    from scripts.production_pixiv_runtime_snapshot import REGISTRY as relocation
+    command = _registration_git(Path(root).resolve(strict=True))
+    registry = json.loads(command('show', runtime_head + ':' + relocation))
+    header = command('cat-file', 'commit', runtime_head).split(b'\n\n', 1)[0]
+    proof = {'stable_fields_sha256': registry['candidate_profile']['stable_fields_sha256'],
+             'git_timestamp': header.rsplit(b' ', 2)[-2].decode() + ' ' + header.rsplit(b' ', 1)[-1].decode()}
+    _check_r21_runtime(command, candidate, runtime_head, proof)
+    return proof
+
+
+def verify_r21_main(root, candidate, runtime_head, proof):
+    """Check merged ancestry and the witnessed R object, never authorize a merge."""
+    from scripts.check_documentation_state import DocumentationStateError
+    from scripts.check_production_pixiv_a2 import require
+    try:
+        root = Path(root).resolve(strict=True)
+        command = _registration_git(root)
+        _check_r21_runtime(command, candidate, runtime_head, proof)
+        delta = verify_registered_delta(root, BASELINE, candidate)
+        require(delta.get('merge_head') and not command('diff', '--name-only', 'HEAD')
+                and not command('diff', '--cached', '--name-only', 'HEAD'),
+                'post_full_r21_main_not_clean_merge')
+        return delta
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as exc:
+        raise DocumentationStateError('pixiv_a2_r21_main_identity') from exc
+
+
+def _registration_git(root):
+    from scripts.trusted_git import resolve_trusted_git_executable, run_trusted_git_bytes
     git = resolve_trusted_git_executable(repo_root=root)
     def command(*args, optional=False):
         result = run_trusted_git_bytes(root, args, git=git)
@@ -352,6 +526,14 @@ def verify_registered_delta(root, baseline, candidate):
             raise ValueError('a2_post_full_git_operation:' + repr(args) + ':'
                              + result.stderr.decode('utf-8', errors='replace').strip())
         return result.stdout if result.returncode == 0 else None
+    return command
+
+
+def verify_registered_delta(root, baseline, candidate):
+    from scripts.check_production_pixiv_a2 import require
+    from scripts.trusted_git import _assert_no_alias_components
+    root = Path(root).resolve(strict=True)
+    command = _registration_git(root)
     require(baseline == BASELINE and candidate != baseline, 'post_full_registered_baseline')
     require(command('merge-base', baseline, candidate).decode().strip() == baseline,
             'post_full_baseline_ancestry')
@@ -376,8 +558,15 @@ def verify_registered_delta(root, baseline, candidate):
     # Legacy receipts stay verifiable on their own history. A child of the
     # December 10 delivery cannot opt out by dropping the new fields.
     ancestor = command('merge-base', previous, candidate, optional='bounded_round' not in registry)
-    if ('engineering_round' in registry or 'engineering_delta' in registry
-            or (ancestor is not None and ancestor.decode().strip() != candidate)):
+    d0 = R21_ROUND_AUTHORIZATION['previous_delivery_head']
+    current = ('r21_round' in registry or 'r21_delta' in registry
+               or command('merge-base', d0, candidate, optional=True) == (d0 + '\n').encode())
+    lineage = {}
+    if current:
+        lineage = _verify_r21_delta(command, candidate, raw)
+        allowed = allowed | {R21_REVIEW89}
+    elif ('engineering_round' in registry or 'engineering_delta' in registry
+          or (ancestor is not None and ancestor.decode().strip() != candidate)):
         _verify_engineering_delta(command, candidate, raw)
     require(set(registry.get('files', {})) == allowed, 'post_full_registry_file_set')
     changed = set(filter(None, command('diff', '--name-only', '-z', baseline, candidate).decode().split('\0')))
@@ -396,7 +585,9 @@ def verify_registered_delta(root, baseline, candidate):
                 'post_full_delta_digest')
         if name == LITERAL_QUERY_FILE:
             verify_literal_query_delta(before, after)
-        if name in RELEASE_GATE_SOURCE_DELTAS:
+        if current and name == R21_BUDGET:
+            require(digest(after) == R21_SOURCE_PINS[name][1], 'post_full_r21_budget_pin')
+        elif name in RELEASE_GATE_SOURCE_DELTAS:
             require(digest(after) == RELEASE_GATE_SOURCE_DELTAS[name]['after_sha256'],
                     'post_full_release_gate_source_delta')
         _assert_no_alias_components(root / name)
@@ -409,6 +600,7 @@ def verify_registered_delta(root, baseline, candidate):
             'bounded_round': registry.get('bounded_round'),
             'engineering_round': registry.get('engineering_round'),
             'engineering_delta': registry.get('engineering_delta'),
+            'r21_round': registry.get('r21_round'), 'r21_delta': registry.get('r21_delta'), **lineage,
             'historical_full_results_relabelled': False}
 
 

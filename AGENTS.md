@@ -129,17 +129,16 @@ there. The detailed operating runbook lives at
 - Reference reviewed baselines by archive SHA256 and exact member paths; do
   not recursively package history. Large table/graph/text projections are
   temporary evidence, regardless of their filename extension.
-- The 2026-12-12 A2 owner instruction selects conditional P1. The December 10
-  grant is expired. Use the exact engineering_round in current-phase. Freeze
-  one candidate after focused regression, then require the registered suites,
-  full native replay and independent source proof before one fresh complete
-  copy. All 13 copy gates, a separate old-version restoration rehearsal and
-  fresh safety, time and ownership checks precede any production action.
-  Only one controlled fixed-T0 owned projection switch, normal entry checks
-  and one necessary rehearsed recovery are in scope. Keep general apply off.
-  No new calls, full non-E2E, media intake, main push, merge or A3. Reserve
-  the last two hours of 24 for safety and delivery. Do not retry blocked
-  cleanup. One package, at most one documentation child, then stop for Lead.
+- For A2 R2.1 only, the owner separately granted P1 and M1 on PR #153.
+  The earlier execution and engineering grants are closed. Use r21_round in
+  current-phase. Preserve the fixed T0, zero new calls, original inputs, 20 GB
+  peak, one candidate after validation and one fresh isolated copy. Require all
+  thirteen gates, actual old-version recovery rehearsal, current protection
+  and sufficient recovery time before a single controlled production switch.
+  Reserve the final two of 24 hours for safety, delivery and ready merge checks.
+  Only after full live acceptance and an independent exact-head M1 decision
+  may this PR merge once through GitHub. Verify main. No direct main push,
+  extra reviewer, media import, third full non-E2E or A3. Stop on delivery.
 
 ## Detailed references
 

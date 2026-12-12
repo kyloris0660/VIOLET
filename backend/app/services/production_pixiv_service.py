@@ -10,6 +10,7 @@ import re
 from typing import Any, Iterable, Mapping, Sequence
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from ..models import Media, SourceMetadataRecord, SourceConceptProductRun
 from .pixiv_filename_prior_service import distinct_work_pages, parse_approved_fields
@@ -20,6 +21,7 @@ from .pixiv_metadata_clustering_service import (
 )
 from .pixiv_metadata_projection_service import (
     canonical_fingerprint, project_pixiv_aggregate_to_source_concept_signals,
+    stable_pixiv_work_page_key,
 )
 from .source_concept_resolver_service import LLMAdjudicationConfig, resolve_source_concepts
 
@@ -302,6 +304,56 @@ def validate_scope_selection(run, selection):
     return dict(selection)
 
 
+def _comparison_rows(rows):
+    """Restore only the outer PX1 order. The signed rows and nested lists stay intact."""
+    if not isinstance(rows, (tuple, list)) or not rows:
+        raise ValueError('production_pixiv_aggregate_rows_empty')
+    seen = set()
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise ValueError('production_pixiv_aggregate_row_invalid')
+        work, page = row.get('work_id'), row.get('page_index')
+        if (not isinstance(work, str) or not work.isascii() or canonical_pixiv_work_id(work) != work
+                or type(page) is not int or page < 0
+                or row.get('stable_work_page_key') != stable_pixiv_work_page_key(work, page)):
+            raise ValueError('production_pixiv_aggregate_key_invalid')
+        if (work, page) in seen:
+            raise ValueError('production_pixiv_aggregate_key_duplicate')
+        seen.add((work, page))
+        payload = {k: v for k, v in row.items() if k != 'canonical_fingerprint'}
+        if row.get('canonical_fingerprint') != canonical_fingerprint(payload):
+            raise ValueError('production_pixiv_aggregate_fingerprint_invalid')
+    return sorted(rows, key=lambda row: (row['work_id'], row['page_index']))
+
+
+def _guard_projection_write(session):
+    from .pixiv_product_integration_service import lock_pixiv_product_projection
+    if session.get_bind().dialect.name != 'postgresql':
+        return
+    # A transaction snapshot taken during the initial CLI checks cannot see
+    # a writer that committed while clustering or waiting for the mutex.
+    if (session.connection().connection.autocommit
+            or session.execute(text('SHOW transaction_isolation')).scalar_one() != 'read committed'
+            or session.execute(text('SHOW transaction_read_only')).scalar_one() != 'off'):
+        raise ValueError('production_pixiv_read_committed_transaction_required')
+    # Preserve shorter caller deadlines. Both settings are in milliseconds.
+    session.execute(text("""
+        SELECT set_config(name, least(nullif(setting::int, 0),
+            CASE name WHEN 'lock_timeout' THEN 5000 ELSE 120000 END)::text, true)
+        FROM pg_settings WHERE name IN ('lock_timeout', 'statement_timeout')
+    """))
+    lock_pixiv_product_projection(session)
+    # SHARE is the weakest table lock conflicting with ROW EXCLUSIVE.
+    # Include inserts (even an as-yet absent observation), deletes, eligibility
+    # changes and Media membership, including writes outside the ORM. Acquire
+    # in fixed order only after clustering, through withdrawal and commit.
+    session.execute(text("""
+        LOCK TABLE blombooru_media, blombooru_source_metadata_records,
+            blombooru_source_name_observations, blombooru_source_tag_observations
+        IN SHARE MODE
+    """))
+
+
 def replace_production_projection(session, run, *, scope, apply=False, accepted_plan=None,
                                   partial_copy_work_ids=None, partial_copy_database=None):
     """Replace owned support in one transaction; readers see old or new scope.
@@ -309,12 +361,42 @@ def replace_production_projection(session, run, *, scope, apply=False, accepted_
     The existing product run audit rows are retained. A1's owned rollback and
     source revision guards are exercised, never removed or manually bypassed.
     """
-    from .pixiv_product_integration_service import (
-        apply_pixiv_product_plan, rollback_pixiv_product_run, lock_pixiv_product_projection,
-    )
+    try:
+        if session.new or session.dirty or session.deleted:
+            raise ValueError('production_pixiv_clean_session_required')
+        frozen = _comparison_rows(run.consumer.aggregates)
+        if canonical_fingerprint(run.consumer.aggregates) != run.consumer.aggregate_artifact_fingerprint:
+            raise ValueError('production_pixiv_consumer_artifact_changed')
+        args = dict(scope=scope, apply=apply, accepted_plan=accepted_plan,
+                    partial_copy_work_ids=partial_copy_work_ids, partial_copy_database=partial_copy_database)
+        if not apply and session.get_bind().dialect.name == 'postgresql':
+            # CLI plan holds a REPEATABLE READ snapshot from before graph
+            # construction. Use a new read-only snapshot on the same target.
+            # Never wait on a mutex with a pre-wait transaction snapshot.
+            identity = 'current_database(), current_schema(), current_user, system_identifier FROM pg_control_system()'
+            target = session.execute(text('SELECT ' + identity)).one()
+            with Session(session.get_bind().engine) as fresh:
+                fresh.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY'))
+                fresh.execute(text("SET LOCAL lock_timeout = '5s'"))
+                fresh.execute(text("SET LOCAL statement_timeout = '120s'"))
+                locked = fresh.execute(text('SELECT pg_try_advisory_xact_lock(74125152), ' + identity)).one()
+                if not locked[0] or locked[1:] != tuple(target):
+                    raise ValueError('production_pixiv_current_plan_snapshot_unavailable')
+                return _replace_projection(fresh, run, frozen, **args)
+        if apply:
+            _guard_projection_write(session)
+        session.expire_all()
+        return _replace_projection(session, run, frozen, **args)
+    except Exception:
+        if apply:
+            session.rollback()
+        raise
+
+
+def _replace_projection(session, run, frozen, *, scope, apply, accepted_plan,
+                        partial_copy_work_ids, partial_copy_database):
+    from .pixiv_product_integration_service import apply_pixiv_product_plan, rollback_pixiv_product_run
     from .production_pixiv_release_inputs import verify_full_input
-    if apply:
-        lock_pixiv_product_projection(session)
     selected=None
     if partial_copy_work_ids is not None:
         # The production boundary remains full-scope. Only an explicitly
@@ -329,7 +411,10 @@ def replace_production_projection(session, run, *, scope, apply=False, accepted_
     live,coverage=build_production_inputs(session,scope,work_ids=selected)
     checked=coverage if selected is None else {**coverage,
         'items':[r for r in coverage['items'] if r['work_id'] in selected]}
-    verify_full_input(live,live,checked,scope=scope if selected is None else None)
+    current = _comparison_rows(live)
+    if len(frozen) < len(current):
+        raise ValueError('production_fixed_media_binding_incomplete')
+    verify_full_input(frozen, current, checked, scope=scope if selected is None else None)
     selection = scope_selection(scope, run)
     scope_key = 'pixiv:production:' + scope['canonical_fingerprint'][:32]
     active = session.query(SourceConceptProductRun).filter(
@@ -356,21 +441,17 @@ def replace_production_projection(session, run, *, scope, apply=False, accepted_
         return plan
     if not accepted_plan or accepted_plan.get('replacement_fingerprint') != plan['replacement_fingerprint']:
         raise ValueError('production_pixiv_accepted_replacement_changed')
-    try:
-        withdrawals = []
-        for row in previous:
-            if row.run_key != plan['run_key']:
-                withdrawals.append(rollback_pixiv_product_run(session,row.run_key,commit=False))
-        result = apply_pixiv_product_plan(session, run, scope_key=scope_key, source_mode='production_scope',
-            input_selection=selection, apply=True, commit=False,
-            accepted_selection_fingerprint=plan['selection_fingerprint'],
-            accepted_product_fingerprint=plan['product_result_fingerprint'],
-            accepted_binding_fingerprint=plan['media_binding']['local_binding_fingerprint'])
-        session.commit()
-        from ..utils.cache import invalidate_source_concept_search_cache
-        invalidate_source_concept_search_cache()
-    except Exception:
-        session.rollback()
-        raise
+    withdrawals = []
+    for row in previous:
+        if row.run_key != plan['run_key']:
+            withdrawals.append(rollback_pixiv_product_run(session,row.run_key,commit=False))
+    result = apply_pixiv_product_plan(session, run, scope_key=scope_key, source_mode='production_scope',
+        input_selection=selection, apply=True, commit=False,
+        accepted_selection_fingerprint=plan['selection_fingerprint'],
+        accepted_product_fingerprint=plan['product_result_fingerprint'],
+        accepted_binding_fingerprint=plan['media_binding']['local_binding_fingerprint'])
+    session.commit()
+    from ..utils.cache import invalidate_source_concept_search_cache
+    invalidate_source_concept_search_cache()
     return {**result,'withdrawals':withdrawals,'replacement_fingerprint':plan['replacement_fingerprint'],
             'production_policy_version':PRODUCTION_POLICY}

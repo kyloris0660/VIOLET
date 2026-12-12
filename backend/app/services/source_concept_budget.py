@@ -37,12 +37,8 @@ class AdjudicationBudget:
             lock.seek(0)
             if os.name=='nt':
                 import msvcrt
-                # Reading byte zero before acquiring it is denied while a
-                # sibling worker owns the Windows byte-range lock. Metadata
-                # inspection does not read the locked region.
-                if os.fstat(lock.fileno()).st_size==0:
-                    lock.write(b'0'); lock.flush()
-                lock.seek(0)
+                # Windows can lock beyond EOF. Initializing an empty file
+                # first would race a sibling already holding byte zero.
                 msvcrt.locking(lock.fileno(),msvcrt.LK_LOCK,1)
             else:
                 import fcntl

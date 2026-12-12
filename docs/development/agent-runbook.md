@@ -78,7 +78,7 @@ dependency and process/session proof, no reparse traversal and no production
 or user-data deletion. Database cleanup uses quoted database-level statements,
 never deletion of cluster/base/WAL directories.
 
-The December 12 A2 grant has a fixed 24-hour window including a two-hour
+The A2 R2.1 grant has a fixed 24-hour window including a two-hour
 closeout reserve. Use the original branch and verified interpreter. Keep the
 previous ledger, fixed scope, real answers and two historical suites immutable.
 Verify the registered 35, 3 and 88 groups on C, then run cache-only once and
@@ -89,7 +89,10 @@ independent protection and sufficient measured time for live verification,
 twice the recovery duration, margin and closeout. Preserve the normal entry.
 Use the full live contract before evidence retirement. Keep the delivery-time
 receipt separate from active state and future acceptance. No retry of blocked
-cleanup, new imports, paid calls, full non-E2E, merge or main push. Stop for Lead.
+cleanup, new imports, paid calls, full non-E2E or direct main push. For #153
+only, the owner delegated a separate M1 decision after full acceptance. A GO
+requires the exact reviewed head and mandatory GitHub checks. Merge once via
+GitHub, verify main and stop. This does not constitute personal acceptance.
 
 ### Architecture overview
 

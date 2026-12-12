@@ -1,6 +1,8 @@
 import copy
 import hashlib
 import json
+from pathlib import Path
+
 import pytest
 
 
@@ -51,11 +53,48 @@ def test_private_metadata_identity_is_hash_bound(tmp_path,monkeypatch):
         gate.verify_metadata_entrypoint({})
 
 
+@pytest.fixture
+def public_docs(tmp_path):
+    from scripts.check_documentation_state import check_documentation_state
+    root = Path(__file__).resolve().parents[1]
+    state = json.loads((root / 'docs/state/current-phase.json').read_text(encoding='utf-8'))
+    required = {'docs/state/current-phase.json', 'docs/current-handoff.md',
+                'docs/reports/production-pixiv-a2-result.md', 'docs/project-roadmap.md',
+                'docs/roadmap/current-mainline-roadmap.md', 'docs/phase-contracts.md'}
+    required.update(link['path'] for link in state['durable_links'])
+    if 'evidence_lifecycle' in state:
+        required.update({'docs/reports/production-pixiv-a2-summary.json',
+                         'docs/state/production-pixiv-a2-approved-run.json',
+                         'docs/state/production-pixiv-a2-approved-projection.json'})
+    for relative in required:
+        assert Path(relative).is_relative_to('docs') and '..' not in Path(relative).parts
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((root / relative).read_bytes())
+    (tmp_path / 'docs/state/production-pixiv-a2-synthetic.json').write_bytes(b'{}')
+    assert check_documentation_state(root=tmp_path)['passed'] is True
+    return tmp_path
+
+
 @pytest.mark.parametrize('path',['C:\\Users\\fixture\\python.exe','C:/Users/fixture/python.exe'])
-def test_documentation_check_rejects_paths_in_other_a2_anchors(tmp_path,path):
-    from scripts.check_documentation_state import check_documentation_state,DocumentationStateError
-    directory=tmp_path/'docs/state';directory.mkdir(parents=True)
-    (directory/'current-phase.json').write_text(json.dumps({'phase_id':'PRODUCTION-PIXIV-A2'}))
-    (directory/'production-pixiv-a2-synthetic.json').write_text(json.dumps({'path':path}))
-    with pytest.raises(DocumentationStateError,match='public_a2_anchor_redaction_failure'):
-        check_documentation_state(root=tmp_path)
+def test_documentation_check_rejects_paths_in_other_a2_anchors(public_docs, path):
+    from scripts.check_documentation_state import check_documentation_state, DocumentationStateError
+    relative = 'docs/state/production-pixiv-a2-synthetic.json'
+    (public_docs / relative).write_text(json.dumps({'path': path}), encoding='utf-8')
+    with pytest.raises(DocumentationStateError) as error:
+        check_documentation_state(root=public_docs)
+    assert str(error.value) == 'public_a2_artifact_redaction_failure:' + relative
+
+
+@pytest.mark.parametrize('missing', ['docs/current-handoff.md', 'docs/reports/production-pixiv-a2-result.md'])
+def test_documentation_check_requires_both_public_documents(public_docs, missing):
+    from scripts.check_documentation_state import check_documentation_state
+    (public_docs / missing).unlink()
+    with pytest.raises(FileNotFoundError) as error:
+        check_documentation_state(root=public_docs)
+    assert Path(error.value.filename) == public_docs / missing
+
+
+def test_current_repository_public_documents_pass():
+    from scripts.check_documentation_state import check_documentation_state
+    assert check_documentation_state(root=Path(__file__).resolve().parents[1])['passed'] is True

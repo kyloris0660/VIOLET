@@ -80,6 +80,16 @@ def validate(state, root):
             and progress['environment_corrections_used'] == 1
             and type(progress['formal_corrections_used']) is int
             and progress['formal_corrections_used'] in (0, 1), 'correction_caps')
+    from scripts.production_pixiv_a2_post_full_fix import R21_ROUND_AUTHORIZATION
+    require(progress['stage'] == 'stopped' and progress['live_recheck_available'] is False
+            and progress['formal_corrections_used'] == 0, 'engineering_round_closed')
+    require(json.dumps(state.get('r21_round'), sort_keys=True) ==
+            json.dumps(R21_ROUND_AUTHORIZATION, sort_keys=True), 'r21_round')
+    progress = state.get('r21_progress')
+    counters = {'candidate_replacements', 'environment_corrections', 'local_fixes'}
+    require(isinstance(progress, dict) and set(progress) == counters | {'stage', 'live_recheck_available'}
+            and all(type(progress[k]) is int and progress[k] >= 0 for k in counters)
+            and progress['candidate_replacements'] <= 1, 'r21_progress')
     live = progress['stage'] == 'live'
     require(progress['stage'] in ('preparing', 'live', 'stopped', 'retired')
             and progress['live_recheck_available'] is live and live is state['target_met']
@@ -114,8 +124,8 @@ def validate(state, root):
 
 
 def render(state):
-    grant = state['engineering_round']
-    progress = state['engineering_progress']
+    grant = state['r21_round']
+    progress = state['r21_progress']
     stage = {'preparing': '准备唯一候选，尚无现场验收结论', 'live': '现场原件仍在，须执行完整复验',
              'stopped': '本轮停止，未取得正式通过结果', 'retired': '交付时已核验，私证已退役，等待复审'}[progress['stage']]
     candidate = state.get('candidate_head') or '由冻结后的实际提交和命令收据绑定'
@@ -126,7 +136,7 @@ def render(state):
         f"- 已接受并合并基线：PR #152 / `{BASE}`。",
         f"- 业务候选 `{candidate}`。",
         f"- 生产代码 `{state['production_candidate_head']}`。",
-        f"- 本轮进度为{stage}。",
+        f"- 当前状态 `{state['current_status']}`，{stage}。",
         f"- 活动 target_met={str(state['target_met']).lower()}，safe_to_merge=false，route_approved=false。",
         f"- 负责人接受状态为 `{state['manual_acceptance_status']}`，自动验收和所有者使用体验分别记录。",
         '', '## 已核实的进度', '']
@@ -140,11 +150,13 @@ def render(state):
         f"- UTC 从 {grant['started_at_utc']} 到 {grant['deadline_utc']}，不得续期。",
         f"- {grant['advancement_cutoff_utc']} 起只做恢复、保护、核对与交付。",
         '- 最多一个业务候选、一份完整副本与一个必要的对照库。临时峰值上限 20 GB。',
-        '- 冻结前最多一轮集中纠正，冻结后禁止改行为。环境修正额度已用于回环地址格式。',
+        '- 正式回归和证据预验完成之前至多替换一次未发布候选。完成预验后不得改变行为。',
         '- 固定 T0 的 Media、作品和页码范围。后续增量单列，本轮不导入。',
         '- metadata仅回放，不发起真实请求，不新增模型调用。历史累计费用上限 USD 30。',
         '- 不修改人工标签、相册、确认Entity或原文件。保留缩略图和来源队列。',
-        '- 不合并、不推main、不触发额外审查，不自动处理新评论。A3 未启动。', '',
+        '- 未过工程、恢复及 GitHub 强制门时不合并、不推main。任何情况都禁止直接推送主线。',
+        '- 所有者另授 M1。只有独立复核最终提交通过，才可通过 GitHub 合并 #153 一次并核实远端。',
+        '- 不触发额外审查，不自动处理新评论。A3 未启动。', '',
         '## 晋级判据', '',
         '- 历史两次完整测试只证明原执行时点。保留原始失败、例外及固定改名。',
         '- 当前提交须独立完成 35 组聚焦测试、3 组 PostgreSQL 测试和 88 个精确节点。',
@@ -202,7 +214,7 @@ def _delivery_file(root, name):
 def _delivery_identity(root, summary, runtime):
     import re
     from scripts.check_production_pixiv_a2 import check_public_result
-    from scripts.production_pixiv_a2_post_full_fix import ENGINEERING_ROUND_AUTHORIZATION
+    from scripts.production_pixiv_a2_post_full_fix import R21_ROUND_AUTHORIZATION
     check_public_result(summary, root=root)
     approved = json.loads(_delivery_file(root, 'docs/state/production-pixiv-a2-approved-run.json'))
     frozen = json.loads(_delivery_file(root, 'docs/state/production-pixiv-a2-approved-projection.json'))
@@ -212,7 +224,7 @@ def _delivery_identity(root, summary, runtime):
                       and approved['run']['run_key'] == projected['run_key']
                       and approved['run']['result_fingerprint'] == projected['product_fingerprint'], 'identity')
     return {'candidate_head': summary['candidate_head'], 'runtime_head': runtime,
-            'grant_sha256': _delivery_digest(ENGINEERING_ROUND_AUTHORIZATION),
+            'grant_sha256': _delivery_digest(R21_ROUND_AUTHORIZATION),
             'scope': approved['scope_fingerprint'], 'selection': approved['selection_fingerprint'],
             'inputs': approved['semantic_input_identity'], 'run': approved['run'],
             'projection': projected, 'contract_id': summary['contract_id']}
@@ -349,12 +361,17 @@ def validate_delivery_state(state, root):
                          and all(re.fullmatch('[a-f0-9]{64}', v) for v in [
                              *life['gates'].values(), life['record_sha256'], life['retired_sha256']]), 'receipt')
         _delivery_require(life['status'] == state['current_status'] == _DELIVERY_STATUS
-                          and life['live_recheck_available'] is state['engineering_progress']['live_recheck_available'] is False
-                          and state['engineering_progress']['stage'] == 'retired'
+                          and life['live_recheck_available'] is state['r21_progress']['live_recheck_available'] is False
+                          and state['r21_progress']['stage'] == 'retired'
                           and state['manual_acceptance_status'] == 'pending_project_lead_review'
                           and state['target_met'] is False, 'status')
         raw = _delivery_file(root, _DELIVERY_SUMMARY)
         identity = _delivery_identity(root, json.loads(raw), state['production_candidate_head'])
+        # The official Windows writer emits CRLF. A clean Git checkout may
+        # materialize its LF blob. Reconstruct only that exact byte sequence
+        # for the retired observation; live evidence still requires raw bytes.
+        if b'\r' not in raw and life['summary_sha256'] != _delivery_digest(raw):
+            raw = raw.replace(b'\n', b'\r\n')
         _delivery_require(state['candidate_head'] == identity['candidate_head']
                           and life['identity_sha256'] == _delivery_digest(identity)
                           and life['summary_sha256'] == _delivery_digest(raw), 'candidate')

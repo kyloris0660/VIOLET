@@ -4,7 +4,8 @@ import pytest
 
 from app.services.production_pixiv_release_inputs import (
     verify_t0_scope, verify_full_input, semantic_input_identity, verify_semantic_manifest)
-from app.services.production_pixiv_service import build_fixed_scope
+from app.services.production_pixiv_service import build_fixed_scope, _comparison_rows
+from app.services.pixiv_metadata_projection_service import canonical_fingerprint
 
 
 def successful_contextual_facts(tmp_path):
@@ -108,6 +109,45 @@ def test_release_replays_inherited_partial_answers_without_borrowing_other_quest
     assert proof['record_count']==sum(len(facts.get(k,{})) for k in
         ('records','context_records','completion_records','coverage_repair_records','correction_records'))
     assert budget.path.read_bytes() == retained
+
+
+def _signed_page(work='12', page=2):
+    row = {'work_id': work, 'page_index': page, 'disposition': 'complete',
+           'stable_work_page_key': f'pixiv:work:{work}:page:{page}',
+           'tag_observations': [{'value': 'second'}, {'value': 'first'}]}
+    return {**row, 'canonical_fingerprint': canonical_fingerprint(row)}
+
+
+def test_final_comparison_only_reorders_outer_rows_and_preserves_native_signed_order():
+    original = [_signed_page(), _signed_page('12', 10), _signed_page('123', 2)]
+    signed = canonical_fingerprint(original)
+    frozen = tuple(sorted(copy.deepcopy(original), key=lambda row: row['stable_work_page_key']))
+    assert [(r['work_id'], r['page_index']) for r in frozen] == [('123', 2), ('12', 10), ('12', 2)]
+    coverage = {'items': [{'media_id': i, 'work_id': r['work_id'], 'page_index': r['page_index'],
+        'disposition': 'metadata_complete', 'source_record_ids': [i], 'eligible_record_ids': [i]}
+        for i, r in enumerate(original, 1)]}
+    with pytest.raises(ValueError, match='snapshot_changed'):
+        verify_full_input(frozen, original, coverage)
+    verify_full_input(_comparison_rows(frozen), _comparison_rows(original), coverage)
+    assert canonical_fingerprint(original) == signed == canonical_fingerprint(_comparison_rows(frozen))
+    changed = copy.deepcopy(original)
+    changed[0]['tag_observations'].reverse()
+    changed[0].pop('canonical_fingerprint')
+    changed[0]['canonical_fingerprint'] = canonical_fingerprint(changed[0])
+    with pytest.raises(ValueError, match='snapshot_changed'):
+        verify_full_input(_comparison_rows(frozen), _comparison_rows(changed), coverage)
+
+
+def test_final_comparison_rejects_ambiguous_identity_and_bad_embedded_fingerprint():
+    row = _signed_page()
+    bad = [[], [None], [row, copy.deepcopy(row)], [{**row, 'stable_work_page_key': 'pixiv:work:12:page:10'}],
+           [{**row, 'undisclosed': 'new'}]]
+    bad += [[{k: v for k, v in row.items() if k != key}] for key in row]
+    bad += [[_signed_page(work, 2)] for work in (None, True, 12, '', '0', '012', '12 ', '1２')]
+    bad += [[_signed_page('12', page)] for page in (None, False, True, -1, 2.0, '2')]
+    for rows in bad:
+        with pytest.raises(ValueError, match='production_pixiv_aggregate'):
+            _comparison_rows(rows)
 
 
 def test_full_live_input_rejects_subset_revision_change_and_page_mismatch():

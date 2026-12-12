@@ -30,6 +30,9 @@ def _release_gate_sources(name):
     # later changes, including the ignored-inventory time budget.
     source_root = Path(__file__).resolve().parents[1]
     git = resolve_trusted_git_executable(repo_root=source_root)
+    if name == contract.R21_BUDGET:
+        # The historical replay gate must still reject the new lock code.
+        after = _prior_blob(name)
     original = run_trusted_git_bytes(source_root,
         ['show', '8aeefb5e3f785360ca8b0cd55de7674d6ea62c3f:' + name], git=git)
     assert original.returncode == 0
@@ -39,13 +42,20 @@ def _release_gate_sources(name):
     return before, after
 
 
+def _prior_blob(name):
+    root = Path(__file__).resolve().parents[1]
+    result = run_trusted_git_bytes(root, ['show', '197c7a8e56ac936fb862303384ed82dc46d34fa2:' + name])
+    assert result.returncode == 0
+    return result.stdout
+
+
 def _registered_sources(name):
     if name == contract.LITERAL_QUERY_FILE: return _literal_query_sources()
     if name in contract.RELEASE_GATE_SOURCE_DELTAS: return _release_gate_sources(name)
     return b'original source\n', b'bounded corrected source\n'
 
 
-def _fixture(tmp_path, monkeypatch, semantic_files=False):
+def _fixture(tmp_path, monkeypatch, semantic_files=False, *, r21=False):
     repo = tmp_path / 'registered-repo'
     repo.mkdir()
     git = resolve_trusted_git_executable(excluded_roots=(repo,))
@@ -55,6 +65,10 @@ def _fixture(tmp_path, monkeypatch, semantic_files=False):
     run('init', '-q'); run('config', 'user.email', 'test@example.invalid')
     run('config', 'user.name', 'Bounded source test'); run('config', 'core.autocrlf', 'false')
     run('config', 'core.longpaths', 'true')  # Only this owned fixture; trusted Git disables global config.
+    if r21:
+        item = repo / contract.R21_REVIEW89
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_bytes(_prior_blob(contract.R21_REVIEW89))
     before = {}
     for name in contract.ALLOWED_FILES:
         path = repo / name; path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,8 +232,8 @@ def test_source_replay_receipt_requires_unchanged_real_git_source(tmp_path, monk
         with pytest.raises(ValueError): contract.verify_source_replay_carry_forward(repo, **arguments)
 
 
-def _engineering_fixture(tmp_path, monkeypatch, change=None):
-    repo, git, base, bounded_parent, previous, path = _fixture(tmp_path, monkeypatch)
+def _engineering_fixture(tmp_path, monkeypatch, change=None, *, r21=False):
+    repo, git, base, bounded_parent, previous, path = _fixture(tmp_path, monkeypatch, r21=r21)
     monkeypatch.setitem(contract.BOUNDED_ROUND_AUTHORIZATION, 'previous_delivery_head', bounded_parent)
     previous['bounded_round'] = dict(contract.BOUNDED_ROUND_AUTHORIZATION)
     ignored = 'docs/state/production-pixiv-a2-ignored-inputs.json'
@@ -228,6 +242,16 @@ def _engineering_fixture(tmp_path, monkeypatch, change=None):
         item.parent.mkdir(parents=True, exist_ok=True)
         data = {'.gitattributes': b'* text=auto\n', ignored: b'{"evidence_directories":[]}\n'}.get(
             name, b'bounded copy admission\n')
+        if r21 and name == contract.R21_SERVICE:
+            data = _prior_blob(name)
+        if r21 and name == ignored:
+            data = json.dumps({'candidate_profile': {'private_file': 'profile.json',
+                'previous_full_sha256': hashlib.sha256(b'{}').hexdigest()}}).encode()
+            (repo / '.local_manifests').mkdir()
+            (repo / '.local_manifests/profile.json').write_bytes(b'{}')
+            exclude = repo / '.git/info/exclude'
+            exclude.parent.mkdir(exist_ok=True)
+            exclude.write_bytes(b'/.local_manifests/\n/unapproved.py\n')
         item.write_bytes(data)
         if name in contract.BOUNDED_ROUND_FILES:
             previous['files'][name] = {'before_sha256': None}
@@ -305,4 +329,122 @@ def test_engineering_registration_and_only_one_document_successor(tmp_path, monk
 def test_engineering_registration_rejects_replay_and_unapproved_deltas(tmp_path, monkeypatch, change, reason):
     repo, _, base, candidate, _ = _engineering_fixture(tmp_path, monkeypatch, change)
     with pytest.raises(ValueError, match=reason):
+        contract.verify_registered_delta(repo, base, candidate)
+
+
+def _r21_fixture(tmp_path, monkeypatch, change=None):
+    # The real historical budget and service blobs are used even in the fixture.
+    repo, git, base, c0, _ = _engineering_fixture(tmp_path, monkeypatch, r21=True)
+    git('branch', '-m', 'r21-fixture')
+    (repo / 'docs/current-handoff.md').write_bytes(b'previous receipt\n')
+    git('commit', '-qam', 'D0')
+    d0 = git('rev-parse', 'HEAD')
+    auth = contract.R21_ROUND_AUTHORIZATION
+    for name, value in [('accepted_mainline_base', base), ('previous_delivery_head', d0),
+                        ('previous_business_head', c0)]:
+        monkeypatch.setitem(auth, name, value)
+    path = repo / contract.REGISTRY
+    prior = path.read_bytes()
+    monkeypatch.setattr(contract, 'R21_PRIOR_REGISTRY_SHA256', hashlib.sha256(prior).hexdigest())
+    before = {name: (repo / name).read_bytes() for name in contract.R21_FILES}
+    after = {name: raw + b'updated\n' for name, raw in before.items()}
+    for name in contract.R21_SOURCE_PINS:
+        after[name] = (Path(__file__).resolve().parents[1] / name).read_bytes().replace(b'\r\n', b'\n')
+    raw = contract.r21_registry_bytes(prior, before, after)
+    record = json.loads(raw)
+    if change == 'missing':
+        del record['r21_round'], record['r21_delta']
+    elif change == 'prior':
+        git('commit', '--allow-empty', '-qm', 'intermediate parent')
+    elif change == 'scope':
+        record['r21_round']['M1'] = 1
+    elif change in contract.R21_SOURCE_PINS:
+        after[change] += b' '
+        forged = hashlib.sha256(after[change]).hexdigest()
+        for files in (record['files'], record['r21_delta']['files']):
+            files[change]['after_sha256'] = forged
+    elif change == 'crlf':
+        raw = raw.replace(b'\n', b'\r\n')
+    for name, data in after.items():
+        (repo / name).write_bytes(data)
+    path.write_bytes(raw if change in (None, 'crlf') else
+                     (json.dumps(record, ensure_ascii=False, indent=2) + '\n').encode())
+    git('add', '.')
+    git('commit', '-qm', 'C')
+    return repo, git, base, git('rev-parse', 'HEAD')
+
+
+@pytest.mark.parametrize('change,reason', [
+    ('missing', 'r21_exact_registration'), ('scope', 'r21_exact_registration'),
+    ('prior', 'r21_parent'), (contract.R21_BUDGET, 'r21_protected_module'),
+    (contract.R21_SERVICE, 'r21_protected_module'), ('crlf', 'registry_live_binding'),
+])
+def test_r21_rejects_forged_increment(tmp_path, monkeypatch, change, reason):
+    repo, _, base, candidate = _r21_fixture(tmp_path, monkeypatch, change)
+    with pytest.raises(ValueError, match=reason):
+        contract.verify_registered_delta(repo, base, candidate)
+
+
+def test_r21_exact_candidate_document_and_merge_history(tmp_path, monkeypatch):
+    from scripts.production_pixiv_runtime_snapshot import REGISTRY as relocation, _deployment_registry, _json_bytes
+    from scripts.trusted_git import candidate_behavior_carry_forward
+    repo, git, base, candidate = _r21_fixture(tmp_path, monkeypatch)
+    delta = contract.verify_registered_delta(repo, base, candidate)
+    assert delta['r21_round'] == contract.R21_ROUND_AUTHORIZATION
+    assert set(delta['registered_files']) == contract.ALLOWED_FILES | contract.BOUNDED_ROUND_FILES | {contract.R21_REVIEW89}
+    assert candidate_behavior_carry_forward(repo, candidate)
+    with pytest.raises(ValueError, match='source_replay_r21_native_required'):
+        contract.verify_source_replay_carry_forward(repo, candidate=candidate, prior_head=contract.SOURCE_REPLAY_HEAD,
+            command={}, manifest={}, approved_identity={}, ledger_sha256='0' * 64)
+    with pytest.raises(ValueError, match='source_replay_release_gate_delta'):
+        old, _ = _release_gate_sources(contract.R21_BUDGET)
+        contract.verify_release_gate_source_delta(contract.R21_BUDGET, old, (repo / contract.R21_BUDGET).read_bytes())
+
+    git('checkout', '-qb', 'runtime')
+    registry = repo / relocation
+    registry.write_bytes(_json_bytes(_deployment_registry(json.loads(registry.read_bytes()), {'repo_root':'runtime'})))
+    git('commit', '-qam', 'Bind fixed deployment directory for ' + candidate)
+    runtime = git('rev-parse', 'HEAD')
+    proof = contract.r21_runtime_proof(repo, candidate, runtime)
+    assert set(proof) == {'git_timestamp', 'stable_fields_sha256'}
+    git('checkout', '-q', 'r21-fixture')
+    (repo / 'docs/current-handoff.md').write_bytes(b'reviewed delivery\n')
+    git('commit', '-qam', 'D')
+    tip = git('rev-parse', 'HEAD')
+    assert contract.verify_registered_delta(repo, base, candidate)['reviewed_head'] == tip
+    assert candidate_behavior_carry_forward(repo, candidate)
+    git('branch', '-m', 'main')
+    with pytest.raises(ValueError, match='r21_merge'):
+        contract.verify_registered_delta(repo, base, candidate)
+
+    # Real local two-parent Git objects. No network, remote credentials or runtime.
+    merged = git('commit-tree', tip + '^{tree}', '-p', base, '-p', tip, '-m', 'fixture merge')
+    git('update-ref', 'refs/heads/main', merged, tip)
+    git('update-ref', 'refs/remotes/origin/main', merged)
+    assert contract.verify_r21_main(repo, candidate, runtime, proof)['merge_head'] == merged
+    assert candidate_behavior_carry_forward(repo, candidate)
+    with pytest.raises(ValueError, match='r21_main_identity'):
+        contract.verify_r21_main(repo, candidate, tip, proof)
+    with pytest.raises(ValueError, match='r21_main_identity'):
+        contract.verify_r21_main(repo, candidate, runtime, dict(proof, stable_fields_sha256='0'*64))
+    wrong = git('commit-tree', candidate + '^{tree}', '-p', base, '-p', tip, '-m', 'wrong reviewed tree')
+    git('update-ref', 'refs/heads/main', wrong, merged)
+    git('update-ref', 'refs/remotes/origin/main', wrong)
+    with pytest.raises(ValueError, match='r21_merge'):
+        contract.verify_registered_delta(repo, base, candidate)
+
+
+def test_r21_rejects_dirty_ignored_and_successor_code(tmp_path, monkeypatch):
+    from scripts.trusted_git import candidate_behavior_carry_forward
+    repo, git, base, candidate = _r21_fixture(tmp_path, monkeypatch)
+    rogue = repo / 'unapproved.py'
+    rogue.write_bytes(b'wrong = True\n')
+    assert git('ls-files', '--others', '--ignored', '--exclude-standard') and not candidate_behavior_carry_forward(repo, candidate)
+    rogue.unlink()
+    assert candidate_behavior_carry_forward(repo, candidate)
+    module = repo / contract.R21_SERVICE
+    module.write_bytes(module.read_bytes() + b' ')
+    assert not candidate_behavior_carry_forward(repo, candidate)
+    git('commit', '-qam', 'unauthorized successor')
+    with pytest.raises(ValueError, match='r21_document_successor'):
         contract.verify_registered_delta(repo, base, candidate)

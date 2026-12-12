@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from app.services.source_concept_budget import AdjudicationBudget, AdjudicationBudgetBlocked
 
@@ -91,6 +93,8 @@ def test_usage_releases_reserve_and_budget_cannot_reset(tmp_path):
         ledger(tmp_path,cap=10).reserve('b',[])
     with pytest.raises(AdjudicationBudgetBlocked,match='success_requires_cache_recovery'):
         ledger(tmp_path).reserve('a',[])
+
+
 def test_parallel_admission_respects_one_shared_reservation_cap(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -100,10 +104,125 @@ def test_parallel_admission_respects_one_shared_reservation_cap(tmp_path):
     def reserve(index):
         barrier.wait(timeout=5)
         try:return budget.reserve(str(index),[{'role':'user','content':'x'*100}],max_output_tokens=6000)
-        except AdjudicationBudgetBlocked:return None
+        except AdjudicationBudgetBlocked as error:
+            assert str(error) == 'adjudication_cumulative_budget_exhausted'
+            return None
     with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(reserve,range(2)))
     assert len([row for row in results if row])==1
     assert budget.summary()['charged_or_reserved_usd']<=0.015
+    assert budget.summary()['charged_or_reserved_usd'] == 0.009858
+
+
+def _parallel_book(path):
+    return AdjudicationBudget(path, model='test', cap_usd=0.015,
+                              input_per_million=0.4, output_per_million=1.6)
+
+
+def _parallel_worker(path, key, barrier, results):
+    # A module-level target is importable by each new Windows interpreter.
+    book = _parallel_book(path)
+    barrier.wait(timeout=15)
+    try:
+        ticket = book.reserve(key, [{'role': 'user', 'content': 'x' * 100}], max_output_tokens=6000)
+    except AdjudicationBudgetBlocked as error:
+        results.put((key, None, str(error)))
+    else:
+        results.put((key, ticket, None))
+
+
+@pytest.mark.parametrize('initial', [None, b'', b'0', b'00'], ids=['absent', 'empty', 'one', 'two'])
+@pytest.mark.parametrize('mode', ['threads', 'processes'])
+def test_first_lock_contention_preserves_lock_and_single_debit(tmp_path, initial, mode):
+    import json
+    import multiprocessing
+    import queue
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / 'parallel.json'
+    lock = path.with_suffix('.lock')
+    if initial is not None:
+        lock.write_bytes(initial)
+    keys = ('first', 'second')
+    if mode == 'threads':
+        barrier, results = threading.Barrier(2), queue.Queue()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            workers = [pool.submit(_parallel_worker, path, k, barrier, results) for k in keys]
+            for worker in workers:
+                worker.result(timeout=25)
+    else:
+        context = multiprocessing.get_context('spawn')
+        barrier, results = context.Barrier(2), context.Queue()
+        processes = []
+        try:
+            for key in keys:
+                process = context.Process(target=_parallel_worker, args=(path, key, barrier, results))
+                process.start()
+                processes.append(process)
+            for process in processes:
+                process.join(30)
+                assert process.exitcode == 0
+        finally:
+            for process in processes:
+                if process.is_alive():
+                    process.kill()
+                    process.join(5)
+                process.close()
+    outcomes = [results.get(timeout=5) for _ in keys]
+    if mode == 'processes':
+        results.close()
+    assert {key for key, _, _ in outcomes} == set(keys)
+    [(accepted, ticket)] = [(key, ticket) for key, ticket, error in outcomes if error is None]
+    assert ticket and [e for _, t, e in outcomes if t is None] == ['adjudication_cumulative_budget_exhausted']
+    state = json.loads(path.read_text(encoding='utf-8'))
+    [row] = state['calls']
+    assert (row['key'], row['id'], row['status']) == (accepted, ticket, 'reserved')
+    assert state['cap_microusd'] == 15000 and row['reserved_microusd'] == 9858
+    assert _parallel_book(path).summary()['charged_or_reserved_usd'] == 0.009858
+    assert lock.read_bytes() == (initial or b'')
+
+
+def test_lock_access_denial_and_failed_identity_leave_original_ledger_intact(tmp_path, monkeypatch):
+    from pathlib import Path
+    book = ledger(tmp_path)
+    book.reserve('original', [])
+    before = book.path.read_bytes()
+    lock = book.path.with_suffix('.lock')
+    original_open = Path.open
+    def deny_lock(path, *args, **kwargs):
+        if path == lock:
+            raise PermissionError('lock open denied')
+        return original_open(path, *args, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'open', deny_lock)
+        with pytest.raises(PermissionError, match='lock open denied'):
+            book.reserve('denied', [])
+    with pytest.raises(AdjudicationBudgetBlocked, match='^adjudication_budget_identity_changed$'):
+        ledger(tmp_path, cap=1).summary()
+    with pytest.raises(RuntimeError, match='interrupted under lock'):
+        with book._locked():
+            raise RuntimeError('interrupted under lock')
+    assert ledger(tmp_path).summary()['call_count'] == 1
+    assert book.path.read_bytes() == before
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows CRT bounded locking semantics')
+def test_windows_waiter_times_out_without_unlocking_owner_then_recovers(tmp_path):
+    import errno
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    book = ledger(tmp_path)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with book._locked():
+            start = time.monotonic()
+            waiter = pool.submit(book.reserve, 'waiting', [])
+            with pytest.raises(OSError) as blocked:
+                waiter.result(timeout=25)
+            assert blocked.value.errno == errno.EDEADLK
+            assert time.monotonic() - start >= 8
+            assert not book.path.exists()
+        assert pool.submit(book.reserve, 'waiting', []).result(timeout=15)
+    assert book.summary()['call_count'] == 1
 
 
 def test_explicit_cap_amendment_preserves_calls_and_is_idempotent(tmp_path):

@@ -3135,7 +3135,14 @@ def validate_git_ancestry(
     implementation_evidence: dict[str, Any] | None = None,
 ) -> None:
     if state.get('phase_id') in {'PRODUCTION-PIXIV-A1', 'PRODUCTION-IMPORT-RECOVERY', 'PRODUCTION-PIXIV-A2'}:
-        if _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD') != state['branch']:
+        actual_branch = _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD')
+        if actual_branch == 'main' and state['phase_id'] == 'PRODUCTION-PIXIV-A2':
+            from scripts.production_pixiv_a2_post_full_fix import verify_r21_main
+            from scripts.production_pixiv_a2_state import validate_delivery_state
+            validate_delivery_state(state, root)
+            verify_r21_main(root, state['candidate_head'], state['production_candidate_head'],
+                            state.get('r21_runtime_proof'))
+        elif actual_branch != state['branch']:
             raise DocumentationStateError('a1_live_branch')
         if _trusted_git_value(root, 'merge-base', state['accepted_mainline_base'], 'HEAD') != state['accepted_mainline_base']:
             raise DocumentationStateError('a1_base_ancestry')

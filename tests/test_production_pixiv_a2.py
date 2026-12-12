@@ -13,7 +13,7 @@ from app.services import pixiv_product_integration_service as product
 from app.services.pixiv_product_binding_fixture import seed_media_binding_fixture
 from app.services.pixiv_metadata_projection_service import build_canonical_pixiv_aggregates_from_session
 from app.services.production_pixiv_service import (
-    build_fixed_scope, production_consumer, build_production_clustering, replace_production_projection,
+    build_fixed_scope, build_production_inputs, production_consumer, build_production_clustering, replace_production_projection,
 )
 
 
@@ -140,7 +140,10 @@ def test_artist_parenthetical_context_is_adapted_without_dropping_raw_facts(data
 
 def test_full_scope_replay_and_tail_exclusion(database):
     scope=scope_for(database,exclude=(2,))
-    run=build(database)
+    with pytest.raises(ValueError,match='complete_source_snapshot_changed'):
+        replace_production_projection(database,build(database),scope=scope)
+    frozen,_=build_production_inputs(database,scope)
+    run=build_production_clustering(production_consumer(frozen))
     first=apply(database,run,scope)
     second=apply(database,run,scope)
     assert second['idempotent_replay'] is True
@@ -293,7 +296,10 @@ def test_frozen_mapping_excludes_new_other_work_on_same_media(database):
             if col.name not in ('id','provider_record_key','media_id','created_at','updated_at')}
     database.add(SourceMetadataRecord(id=999,provider_record_key='new-other-work-same-media',media_id=1,**values))
     database.commit()
-    apply(database,build(database),scope)
+    with pytest.raises(ValueError,match='complete_source_snapshot_changed'):
+        replace_production_projection(database,build(database),scope=scope)
+    frozen,_=build_production_inputs(database,scope)
+    apply(database,build_production_clustering(production_consumer(frozen)),scope)
     assert database.query(SourceConceptProductMediaBinding).filter_by(source_metadata_record_id=999).count()==0
     assert {r.media_id for r in database.query(SourceConceptProductMediaBinding)}=={1,2,3,4}
 
@@ -724,11 +730,13 @@ def test_delivery_requires_original_live_checks_and_separate_retirement(tmp_path
     from scripts import check_production_pixiv_a2 as checker
     from scripts.check_documentation_state import DocumentationStateError
     lifecycle, private, build, gates, summary = a2_delivery
+    published = tmp_path / lifecycle._DELIVERY_SUMMARY
+    published.write_bytes(published.read_bytes() + b'\r\n')
     record = build()
     state = {'candidate_head': 'a' * 40, 'production_candidate_head': 'f' * 40,
              'current_status': lifecycle._DELIVERY_STATUS, 'target_met': False,
              'manual_acceptance_status': 'pending_project_lead_review',
-             'engineering_progress': {'stage': 'retired', 'live_recheck_available': False}}
+             'r21_progress': {'stage': 'retired', 'live_recheck_available': False}}
     with pytest.raises(ValueError, match='not_retired'):
         lifecycle.retirement_projection(tmp_path, record)
     gates['quality']['checks'][0][2] = -1
@@ -738,6 +746,13 @@ def test_delivery_requires_original_live_checks_and_separate_retirement(tmp_path
     life = state['evidence_lifecycle'] = lifecycle.retirement_projection(tmp_path, record)
     assert 'observed.json' not in str(life)
     lifecycle.validate_delivery_state(state, tmp_path)
+    original = published.read_bytes()
+    published.write_bytes(original.replace(b'\r\n', b'\n'))
+    lifecycle.validate_delivery_state(state, tmp_path)
+    published.write_bytes(published.read_bytes() + b'\n')
+    with pytest.raises(DocumentationStateError, match='delivery_invalid'):
+        lifecycle.validate_delivery_state(state, tmp_path)
+    published.write_bytes(original)
     for change in ({'target_met': True}, {'candidate_head': '1' * 40},
                    {'evidence_lifecycle': {**life, 'retired_count': 0}},
                    {'production_candidate_head': '1' * 40}, {'manual_acceptance_status': 'accepted'}):
@@ -840,4 +855,22 @@ def test_old_round_cannot_grant_live_acceptance_or_reopen_apply():
     state.pop('engineering_round')
     state['target_met'] = True
     with pytest.raises(DocumentationStateError, match='engineering_round'):
+        validate(state, root)
+
+
+def test_r21_cannot_inherit_or_expand_production_and_merge_grants():
+    import json
+    from pathlib import Path
+    from scripts.production_pixiv_a2_state import validate
+    from scripts.check_documentation_state import DocumentationStateError
+    root = Path(__file__).resolve().parents[1]
+    state = json.loads((root / 'docs/state/current-phase.json').read_bytes())
+    for name, change in [('r21_round', {'P1': False}), ('r21_round', {'M1': False}),
+                         ('r21_round', {'M1': 1}), ('r21_progress', {'candidate_replacements': 2})]:
+        bad = copy.deepcopy(state)
+        bad[name].update(change)
+        with pytest.raises(DocumentationStateError, match=name):
+            validate(bad, root)
+    state.pop('r21_round')
+    with pytest.raises(DocumentationStateError, match='r21_round'):
         validate(state, root)
