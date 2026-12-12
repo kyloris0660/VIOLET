@@ -6,7 +6,7 @@
   "branch": "codex/production-pixiv-a2",
   "pr_number": 153,
   "draft": false,
-  "candidate_head": null,
+  "candidate_head": "433bc3dd48937d16325c49f492ecf9dc7bacdf54",
   "accepted_mainline_base": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
   "previous_phase": "PRODUCTION-IMPORT-RECOVERY",
   "previous_phase_pr_number": 152,
@@ -29,7 +29,7 @@
     "legacy_main_documentation_check": "a1_live_branch",
     "legacy_permission_fields": "原执行代理阶段字段保留；不否定39号已接受、已合并及发布对齐授权，也不授予再次merge或推main权限。"
   },
-  "current_status": "PRODUCTION_PIXIV_A2_SINGLE_CANDIDATE",
+  "current_status": "PRODUCTION_PIXIV_A2_STOPPED_FOCUSED_FAILED",
   "target_met": false,
   "safe_to_merge": false,
   "route_approved": false,
@@ -68,9 +68,12 @@
     "读到 68881 个判断缓存文件、1926 个角色原答文件及 5 个重试记录。读取成功不代表新候选来源验收。",
     "旧生产保留一个活动投影，绑定 8623 个媒体。独立旧版恢复演练尚未执行。",
     "冻结前 104 项通过，跳过和错误均为零。系统 Edge 相册顺序为 4、3、1，三页内顺序为 1、3、4。",
-    "四项事务等待均观察到同一 PostgreSQL 连接在外层事务结束后继续。已验证 LF、历史授权及退役隔离。"
+    "四项事务等待均观察到同一 PostgreSQL 连接在外层事务结束后继续。已验证 LF、历史授权及退役隔离。",
+    "冻结后精确登记和行为校验通过。正式 focused 只运行一次，1252 通过、3 失败、0 错误、3 跳过、3 警告。",
+    "其余正式测试、本轮原答验收、副本 13 门和独立恢复门均未启动。未部署，旧生产健康，20 表与来源、投影和任务无变化。",
+    "结果页记本次停点。此前阶段摘要仍属上轮，本轮没有正式契约结果。"
   ],
-  "next_required_checkpoint": "先验证本提交登记和候选配置，再在同一工作树运行三组正式测试。",
+  "next_required_checkpoint": "交付后停在负责人复审。先裁决脱敏夹具和首次建锁的修复范围，再决定新一轮授权。本轮不得重试、切换或合并。",
   "durable_links": [
     {
       "label": "A2实施方案",
@@ -324,10 +327,10 @@
       "operator": "执行代理依据项目所有者授权完成"
     }
   ],
-  "updated_at": "2026-12-12T14:43:50.493287+00:00",
+  "updated_at": "2026-12-12T14:57:33.528615+00:00",
   "production_candidate_head": "44db0da0c1df2fe38434cacc57308f2c0e33ec0f",
   "result_path": "docs/reports/production-pixiv-a2-summary.json",
-  "active_blocker": "本提交的身份按实际 Git 和原始命令收据绑定。正式三组、独立来源及后续门待核。",
+  "active_blocker": "正式 focused 退出 1。两项路径脱敏测试先遇交接文件缺失，一项共享预算并发测试在锁初始化时报权限错误。冻结后停止晋级。",
   "execution_round": {
     "owner_task": "VIOLET-A2-候选修复与完整副本验收任务-20261210.md",
     "owner_task_sha256": "73d47b2ffa0fae1e6060389060a7605f9568091660726cb511fd175d5790938e",
@@ -438,9 +441,26 @@
     "stop_after_delivery": true
   },
   "engineering_progress": {
-    "stage": "preparing",
+    "stage": "stopped",
     "environment_corrections_used": 1,
     "formal_corrections_used": 0,
     "live_recheck_available": false
+  },
+  "engineering_stop": {
+    "formal_focused": {
+      "passed": 1252,
+      "failed": 3,
+      "errors": 0,
+      "skipped": 3,
+      "warnings": 3,
+      "exit_code": 1
+    },
+    "copy_gates_started": 0,
+    "recovery_rehearsal": "not_started",
+    "deployment_head": null,
+    "production_apply_count": 0,
+    "formal_result_generated": false,
+    "previous_summary_is_current": false,
+    "engineering_verified_at_delivery_pending_lead": false
   }
 }
