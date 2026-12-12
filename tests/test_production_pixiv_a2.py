@@ -681,3 +681,163 @@ def test_self_consistent_live_report_cannot_replace_independent_approval(databas
     finally:
         cursor.close()
         database.rollback()
+
+
+@pytest.fixture
+def a2_delivery(tmp_path, monkeypatch):
+    import json
+    from test_production_pixiv_review60 import public_result
+    from scripts import production_pixiv_a2_state as lifecycle
+    from scripts import check_production_pixiv_a2 as checker, production_pixiv_a2_evidence as evidence
+
+    def write(name, value):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding='utf-8')
+
+    summary = public_result('a' * 40)
+    write(lifecycle._DELIVERY_SUMMARY, summary)
+    inputs = {'versions': {'policy': 'fixture'}, 'judgments': 'b' * 64}
+    write('docs/state/production-pixiv-a2-approved-run.json', {
+        'scope_fingerprint': 'c' * 64, 'selection_fingerprint': 'e' * 64,
+        'semantic_input_identity': inputs, 'run': {'run_key': 'fixture', 'result_fingerprint': 'd' * 64}})
+    write('docs/state/production-pixiv-a2-approved-projection.json', {
+        'semantic_input_identity': inputs, 'projection': {'run_key': 'fixture', 'product_fingerprint': 'd' * 64}})
+    private = tmp_path / '.local_manifests/pixiv-a2'
+    write(private / 'a2-final-evidence-private.json', {'candidate_head': 'a' * 40, 'launcher': 'launch.json'})
+    write(private / 'launch.json', {'candidate_head': 'a' * 40, 'fixed_runtime_binding': {'deployment_head': 'f' * 40}})
+    write(private / 'command.json', {'source_head': 'a' * 40, 'argv': ['fixture'],
+                                     'status': 'finished', 'exit_code': 0})
+    write(private / 'observed.json', {name: i for i, name in enumerate(lifecycle._DELIVERY_GATES)})
+    gates = {name: {'command': 'command.json', 'checks': [['observed.json', [name], i]]}
+             for i, name in enumerate(lifecycle._DELIVERY_GATES)}
+    monkeypatch.setattr(checker, 'derive_result', lambda private, root: summary)
+    monkeypatch.setattr(evidence, 'launcher_runtime_context', lambda *args: {'runtime_head': 'f' * 40})
+
+    def build():
+        return lifecycle.build_delivery_record(tmp_path, gates, failures=[], exceptions=['historical'],
+                                               retire=['observed.json'])
+    return lifecycle, private, build, gates, summary
+
+
+def test_delivery_requires_original_live_checks_and_separate_retirement(tmp_path, a2_delivery, monkeypatch):
+    from scripts import check_production_pixiv_a2 as checker
+    from scripts.check_documentation_state import DocumentationStateError
+    lifecycle, private, build, gates, summary = a2_delivery
+    record = build()
+    state = {'candidate_head': 'a' * 40, 'production_candidate_head': 'f' * 40,
+             'current_status': lifecycle._DELIVERY_STATUS, 'target_met': False,
+             'manual_acceptance_status': 'pending_project_lead_review',
+             'engineering_progress': {'stage': 'retired', 'live_recheck_available': False}}
+    with pytest.raises(ValueError, match='not_retired'):
+        lifecycle.retirement_projection(tmp_path, record)
+    gates['quality']['checks'][0][2] = -1
+    with pytest.raises(ValueError, match='field'):
+        build()
+    (private / 'observed.json').unlink()
+    life = state['evidence_lifecycle'] = lifecycle.retirement_projection(tmp_path, record)
+    assert 'observed.json' not in str(life)
+    lifecycle.validate_delivery_state(state, tmp_path)
+    for change in ({'target_met': True}, {'candidate_head': '1' * 40},
+                   {'evidence_lifecycle': {**life, 'retired_count': 0}},
+                   {'production_candidate_head': '1' * 40}, {'manual_acceptance_status': 'accepted'}):
+        with pytest.raises(DocumentationStateError):
+            lifecycle.validate_delivery_state({**state, **change}, tmp_path)
+    lifecycle.verify_delivery_record(tmp_path, record)
+    with pytest.raises((RuntimeError, OSError)):
+        lifecycle.verify_delivery_record(tmp_path, record, originals=True)
+    summary['budget']['charged_or_reserved_usd'] += 1
+    with pytest.raises(ValueError, match='live_mismatch'):
+        build()
+    def no_dump(*args):
+        raise FileNotFoundError('dump')
+    monkeypatch.setattr(checker, 'derive_result', no_dump)
+    with pytest.raises(FileNotFoundError, match='dump'):
+        build()
+    path = tmp_path / lifecycle._DELIVERY_SUMMARY
+    path.write_bytes(path.read_bytes() + b'\n')
+    with pytest.raises(ValueError, match='summary'):
+        lifecycle.verify_delivery_record(tmp_path, record)
+
+
+def test_history_requires_independent_accepted_pin_and_same_subject(tmp_path, a2_delivery, monkeypatch):
+    import json
+    from scripts import check_documentation_state as docs
+    lifecycle, private, build, _, _ = a2_delivery
+    record = build()
+    archive = tmp_path / 'fixture.zip'
+    archive.write_bytes(b'fixture bytes')
+    receipt = {'record_sha256': record['sha256'], 'archive_sha256': lifecycle._delivery_digest(archive.read_bytes()),
+               'retired': ['observed.json'], 'live_recheck_available': False}
+    anchor = {'project_lead_acceptance': 'accepted', 'archive_sha256': receipt['archive_sha256'],
+              'record_sha256': record['sha256']}
+    def verify(subject=record, outer=receipt, identity=record['identity']):
+        return lifecycle.verify_accepted_history(tmp_path, subject, archive=archive, receipt=outer,
+                                                 expected_identity=identity)
+    with pytest.raises(ValueError, match='unaccepted'):
+        verify(outer={**receipt, 'project_lead_acceptance': 'accepted'})
+    monkeypatch.setattr(lifecycle, '_ACCEPTED_DELIVERY_BASE', '2' * 40)
+    def accepted(repo, operation, path):
+        assert repo == tmp_path and operation == 'show' and path.startswith('2' * 40 + ':')
+        return json.dumps(anchor)
+    monkeypatch.setattr(docs, '_trusted_git_value', accepted)
+    (private / 'observed.json').unlink()
+    receipt['retirement'] = lifecycle.retirement_projection(tmp_path, record)
+    anchor['receipt_sha256'] = lifecycle._delivery_digest(receipt)
+    assert verify()['live_recheck_available'] is False
+    for key in ('candidate_head', 'runtime_head', 'scope', 'inputs', 'projection'):
+        with pytest.raises(ValueError, match='history'):
+            verify(identity={**record['identity'], key: 'new data'})
+    for key in ('retire', 'gates', 'summary_sha256', 'verified_at'):
+        with pytest.raises(ValueError, match='digest'):
+            verify(subject={k: v for k, v in record.items() if k != key})
+    with pytest.raises(ValueError, match='history'):
+        verify(outer={**receipt, 'retired': []})
+    forged = copy.deepcopy(record)
+    forged.pop('sha256')
+    forged['exceptions'] = []
+    forged['sha256'] = lifecycle._delivery_digest(forged)
+    with pytest.raises(ValueError, match='anchor'):
+        verify(forged, {**receipt, 'record_sha256': forged['sha256'],
+                        'retirement': lifecycle.retirement_projection(tmp_path, forged)})
+    archive.write_bytes(b'substituted archive')
+    with pytest.raises(ValueError, match='anchor'):
+        verify()
+
+
+@pytest.mark.parametrize('field,invalid', [
+    ('previous_delivery_head', 'b' * 40), ('mode', 'P0'), ('deadline_utc', '2027-01-01T00:00:00Z'),
+    ('closeout_reserve_seconds', 1), ('provider_calls', False), ('isolated_copy_limit', 2),
+    ('forward_commit_limit', 2), ('production_requires_all', []), ('temporary_peak_limit_bytes', 20_000_000_001),
+    ('owner_task_sha256', 'a' * 64), ('formal_candidate_limit', 2), ('round_id', 'later'),
+])
+def test_engineering_grant_is_fixed_and_cannot_be_widened(field, invalid):
+    import json
+    from pathlib import Path
+    from scripts.production_pixiv_a2_state import validate
+    from scripts.check_documentation_state import DocumentationStateError
+    root = Path(__file__).resolve().parents[1]
+    state = json.loads((root / 'docs/state/current-phase.json').read_bytes())
+    state['engineering_round'][field] = invalid
+    with pytest.raises(DocumentationStateError, match='engineering_round'):
+        validate(state, root)
+
+
+def test_old_round_cannot_grant_live_acceptance_or_reopen_apply():
+    import json
+    from pathlib import Path
+    from scripts.production_pixiv_a2_state import validate
+    from scripts.check_documentation_state import DocumentationStateError
+    root = Path(__file__).resolve().parents[1]
+    state = json.loads((root / 'docs/state/current-phase.json').read_bytes())
+    original = copy.deepcopy(state)
+    for key, value in [('production_apply_authorized', True), ('provider_calls', 1),
+                       ('copy_acceptance_passed', True), ('deadline_expired_no_new_business_execution', False)]:
+        bad = copy.deepcopy(original)
+        bad['execution_round'][key] = value
+        with pytest.raises(DocumentationStateError, match='round_'):
+            validate(bad, root)
+    state.pop('engineering_round')
+    state['target_met'] = True
+    with pytest.raises(DocumentationStateError, match='engineering_round'):
+        validate(state, root)

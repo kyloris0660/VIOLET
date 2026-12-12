@@ -216,3 +216,93 @@ def test_source_replay_receipt_requires_unchanged_real_git_source(tmp_path, monk
         assert result['original_invocation_not_relabelled'] and result['current_full_native_readmission_required']
     else:
         with pytest.raises(ValueError): contract.verify_source_replay_carry_forward(repo, **arguments)
+
+
+def _engineering_fixture(tmp_path, monkeypatch, change=None):
+    repo, git, base, bounded_parent, previous, path = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setitem(contract.BOUNDED_ROUND_AUTHORIZATION, 'previous_delivery_head', bounded_parent)
+    previous['bounded_round'] = dict(contract.BOUNDED_ROUND_AUTHORIZATION)
+    ignored = 'docs/state/production-pixiv-a2-ignored-inputs.json'
+    for name in contract.BOUNDED_ROUND_FILES | {ignored, 'docs/current-handoff.md'}:
+        item = repo / name
+        item.parent.mkdir(parents=True, exist_ok=True)
+        data = {'.gitattributes': b'* text=auto\n', ignored: b'{"evidence_directories":[]}\n'}.get(
+            name, b'bounded copy admission\n')
+        item.write_bytes(data)
+        if name in contract.BOUNDED_ROUND_FILES:
+            previous['files'][name] = {'before_sha256': None}
+        if name in previous['files']:
+            previous['files'][name]['after_sha256'] = hashlib.sha256(data).hexdigest()
+    path.write_bytes(json.dumps(previous).encode())
+    git('add', '.')
+    git('commit', '-qm', 'previous bounded delivery')
+    parent = git('rev-parse', 'HEAD')
+    monkeypatch.setitem(contract.ENGINEERING_ROUND_AUTHORIZATION, 'previous_delivery_head', parent)
+    before = {name: (repo / name).read_bytes() for name in contract.ENGINEERING_ROUND_FILES}
+    after = {name: value + b'engineering change\n' for name, value in before.items()}
+    for name, value in after.items():
+        (repo / name).write_bytes(value)
+    raw = contract.engineering_registry_bytes(path.read_bytes(), before, after)
+    new = json.loads(raw)
+    if change == 'historical_only':
+        del new['engineering_round'], new['engineering_delta']
+    elif change == 'typed_cap':
+        new['engineering_round']['provider_calls'] = False
+    elif change == 'wrong_before':
+        new['engineering_delta']['files']['AGENTS.md']['before_sha256'] = '0' * 64
+    elif change == 'extra_prior_file':
+        # A path allowed in the older round is outside this round's authority.
+        item = repo / 'backend/app/utils/cache.py'
+        item.write_bytes(b'additional runtime change\n')
+        new['files']['backend/app/utils/cache.py']['after_sha256'] = hashlib.sha256(item.read_bytes()).hexdigest()
+    elif change == 'extra_parent':
+        git('commit', '--allow-empty', '-qm', 'unexpected intermediate')
+    if change:
+        raw = (json.dumps(new, ensure_ascii=False, indent=2) + '\n').encode()
+    path.write_bytes(raw)
+    git('add', '.')
+    git('commit', '-qm', 'engineering candidate')
+    return repo, git, base, git('rev-parse', 'HEAD'), previous
+
+
+def test_engineering_registration_and_only_one_document_successor(tmp_path, monkeypatch):
+    from scripts.trusted_git import candidate_behavior_carry_forward
+    repo, git, base, candidate, previous = _engineering_fixture(tmp_path, monkeypatch)
+    verified = contract.verify_registered_delta(repo, base, candidate)
+    assert verified['bounded_round'] == previous['bounded_round']
+    assert verified['engineering_round'] == contract.ENGINEERING_ROUND_AUTHORIZATION
+    assert set(verified['engineering_delta']['files']) == contract.ENGINEERING_ROUND_FILES
+    for name, hashes in verified['engineering_delta']['files'].items():
+        assert hashes['before_sha256'] == previous['files'][name]['after_sha256']
+        assert hashes['after_sha256'] == hashlib.sha256((repo / name).read_bytes()).hexdigest()
+    assert candidate_behavior_carry_forward(repo, candidate)
+    (repo / 'docs/current-handoff.md').write_bytes(b'delivery receipt\n')
+    git('commit', '-qam', 'single documentation successor')
+    assert contract.verify_registered_delta(repo, base, candidate) == verified
+    assert candidate_behavior_carry_forward(repo, candidate)
+    source = repo / 'scripts/production_pixiv_a2_state.py'
+    data = source.read_bytes()
+    source.write_bytes(data + b'# changed after freeze\n')
+    assert not candidate_behavior_carry_forward(repo, candidate)
+    source.write_bytes(data)
+    exclude = repo / '.git/info/exclude'
+    exclude.parent.mkdir(exist_ok=True)
+    exclude.write_bytes(b'/unapproved.py\n')
+    (repo / 'unapproved.py').write_bytes(b'unapproved = True\n')
+    assert not candidate_behavior_carry_forward(repo, candidate)
+    git('commit', '--allow-empty', '-qm', 'second successor')
+    with pytest.raises(ValueError, match='engineering_document_successor'):
+        contract.verify_registered_delta(repo, base, candidate)
+
+
+@pytest.mark.parametrize('change,reason', [
+    ('historical_only', 'engineering_exact_registration'),
+    ('typed_cap', 'engineering_exact_registration'),
+    ('wrong_before', 'engineering_exact_registration'),
+    ('extra_prior_file', 'engineering_scope'),
+    ('extra_parent', 'engineering_parent'),
+])
+def test_engineering_registration_rejects_replay_and_unapproved_deltas(tmp_path, monkeypatch, change, reason):
+    repo, _, base, candidate, _ = _engineering_fixture(tmp_path, monkeypatch, change)
+    with pytest.raises(ValueError, match=reason):
+        contract.verify_registered_delta(repo, base, candidate)

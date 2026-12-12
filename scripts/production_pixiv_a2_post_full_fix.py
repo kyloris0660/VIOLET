@@ -86,6 +86,63 @@ BOUNDED_ROUND_FILES = frozenset({
     'backend/app/routes/albums.py',
     'scripts/check_documentation_state.py',
 })
+# This is the owner's conditional envelope, never an apply token. The previous
+# round remains a distinct, closed authorization in the predecessor registry.
+ENGINEERING_ROUND_AUTHORIZATION = {
+    'owner_task': 'VIOLET-A2-工程交付任务-20261212.md',
+    'owner_task_sha256': '4e6ea7a10f6fed6aa939d21e867256094ad002e15e5cda771f704027b6111146',
+    'bundle_sha256': '0560b173760e55a2bb31537bcc73ec3efc8ba565248631107da6a46d012db3e1',
+    'previous_delivery_head': '6f4fea9e88bb58c2709fb12bf58a20878f259975',
+    'round_id': 'a2-20261212-141825-p1',
+    'mode': 'P1',
+    'started_at_utc': '2026-12-12T14:18:25Z',
+    'advancement_cutoff_utc': '2026-12-13T12:18:25Z',
+    'deadline_utc': '2026-12-13T14:18:25Z',
+    'unattended_limit_seconds': 86_400,
+    'closeout_reserve_seconds': 7_200,
+    'temporary_peak_limit_bytes': 20_000_000_000,
+    'review_package_limit_bytes': 100_000_000,
+    'additional_full_invocations': 0,
+    'provider_calls': 0,
+    'new_media_imports': 0,
+    'formal_candidate_limit': 1,
+    'formal_correction_allowance': 1,
+    'environment_correction_allowance': 1,
+    'isolated_copy_limit': 1,
+    'controlled_production_window_limit': 1,
+    'forward_commit_limit': 1,
+    'necessary_rehearsed_recovery_limit': 1,
+    'scope_fingerprint': '7e3db56668de893bfdde03dc979f16931954746c80c54f88bc41431667d30042',
+    'replace_only': 'scv2-px3:762dd305bc4c468ae65df18213f5861f',
+    'approved_projection': 'scv2-px3:61bf88218dee4f1236e155ee9ea10862',
+    'production_requires_all': [
+        'current_candidate_validation_and_raw_evidence',
+        'cache_only_native_and_independent_original_sources',
+        'all_13_fresh_copy_gates',
+        'old_production_recovery_rehearsal_on_same_copy',
+        'live_identity_scope_ownership_assets_and_current_backup',
+        'no_conflicting_activity_or_unexplained_locks',
+        'normal_launcher_and_isolated_edge_available',
+        'independent_supervision_and_rehearsed_recovery',
+        'remaining_validation_plus_twice_recovery_plus_margin_and_closeout',
+        'peak_space_within_limit',
+        'fresh_full_production_plan_bound_to_fixed_t0',
+    ],
+    'stop_after_delivery': True,
+}
+ENGINEERING_ROUND_FILES = frozenset({
+    'AGENTS.md', 'scripts/production_pixiv_a2_state.py',
+    'scripts/production_pixiv_a2_post_full_fix.py',
+    'tests/test_production_pixiv_a2_post_full_fix.py',
+    'tests/test_production_pixiv_a2.py', 'tests/test_production_pixiv_review60.py',
+})
+ENGINEERING_PROJECTIONS = frozenset({
+    'docs/state/current-phase.json', 'docs/current-handoff.md',
+    'docs/roadmap/current-mainline-roadmap.md', 'docs/project-roadmap.md',
+    'docs/plans/production-pixiv-a2.md', 'docs/development/agent-runbook.md',
+    'docs/phase-contracts.md', 'docs/reports/production-pixiv-a2-result.md',
+    'docs/reports/production-pixiv-a2-summary.json',
+})
 SOURCE_REPLAY_HEAD = '8aeefb5e3f785360ca8b0cd55de7674d6ea62c3f'
 REPLAY_SOURCE_FILES = frozenset({
     'scripts/run_production_pixiv_a2_concepts.py', 'scripts/run_production_pixiv_a2_metadata.py',
@@ -220,6 +277,69 @@ def verify_source_replay_carry_forward(root, *, candidate, prior_head, command, 
             'new_provider_calls': 0, 'additional_full_suite_invocations': 0}
 
 
+def engineering_registry_bytes(previous_raw, before, after):
+    """Build the complete LF registry from Git blobs, never checkout text.
+
+    The original baseline hashes stay put. Both the previous registry and its
+    per-file after-images are checked before updating the six candidate hashes.
+    """
+    from scripts.check_production_pixiv_a2 import require
+    previous = json.loads(previous_raw)
+    require('engineering_round' not in previous and 'engineering_delta' not in previous
+            and previous.get('baseline_head') == BASELINE
+            and previous.get('bounded_round') == BOUNDED_ROUND_AUTHORIZATION
+            and set(previous['files']) == ALLOWED_FILES | BOUNDED_ROUND_FILES,
+            'post_full_engineering_prior_registration')
+    require(set(before) == set(after) == ENGINEERING_ROUND_FILES,
+            'post_full_engineering_file_set')
+    delta = {}
+    for name in sorted(ENGINEERING_ROUND_FILES):
+        first = hashlib.sha256(before[name]).hexdigest()
+        last = hashlib.sha256(after[name]).hexdigest()
+        require(first == previous['files'][name]['after_sha256'] and first != last,
+                'post_full_engineering_predecessor_blob')
+        delta[name] = {'before_sha256': first, 'after_sha256': last}
+        previous['files'][name]['after_sha256'] = last
+    previous['engineering_round'] = ENGINEERING_ROUND_AUTHORIZATION
+    previous['engineering_delta'] = {
+        'previous_registry_sha256': hashlib.sha256(previous_raw).hexdigest(),
+        'files': delta,
+    }
+    return (json.dumps(previous, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+
+
+def _engineering_paths(command, base, tip):
+    """No additions, deletions, renames, symlinks, executable or mode changes."""
+    from scripts.check_production_pixiv_a2 import require
+    raw = command('diff', '--raw', '-z', '--no-renames', '--no-ext-diff', base, tip)
+    records = raw.split(b'\0')
+    require(records.pop() == b'' and len(records) % 2 == 0, 'post_full_engineering_diff')
+    for entry in records[::2]:
+        require(entry.startswith(b':100644 100644 ') and entry.endswith(b' M'),
+                'post_full_engineering_file_mode')
+    return {path.decode('utf-8') for path in records[1::2]}
+
+
+def _verify_engineering_delta(command, candidate, raw):
+    from scripts.check_production_pixiv_a2 import require
+    previous = ENGINEERING_ROUND_AUTHORIZATION['previous_delivery_head']
+    require(command('rev-list', '--parents', '-1', candidate).decode().split() == [candidate, previous],
+            'post_full_engineering_parent')
+    paths = _engineering_paths(command, previous, candidate)
+    require(paths - ENGINEERING_PROJECTIONS == ENGINEERING_ROUND_FILES | {REGISTRY},
+            'post_full_engineering_scope')
+    head = command('rev-parse', 'HEAD').decode().strip()
+    if head != candidate:
+        require(command('rev-list', '--parents', '-1', head).decode().split() == [head, candidate]
+                and _engineering_paths(command, candidate, head) <= ENGINEERING_PROJECTIONS,
+                'post_full_engineering_document_successor')
+    prior = command('show', previous + ':' + REGISTRY)
+    images = [{name: command('show', commit + ':' + name) for name in ENGINEERING_ROUND_FILES}
+              for commit in (previous, candidate)]
+    require(raw == engineering_registry_bytes(prior, *images),
+            'post_full_engineering_exact_registration')
+
+
 def verify_registered_delta(root, baseline, candidate):
     from scripts.check_production_pixiv_a2 import require
     from scripts.trusted_git import (_assert_no_alias_components,
@@ -252,6 +372,13 @@ def verify_registered_delta(root, baseline, candidate):
         require(command('merge-base', predecessor, candidate).decode().strip() == predecessor,
                 'post_full_bounded_round_ancestry')
         allowed = allowed | BOUNDED_ROUND_FILES
+    previous = ENGINEERING_ROUND_AUTHORIZATION['previous_delivery_head']
+    # Legacy receipts stay verifiable on their own history. A child of the
+    # December 10 delivery cannot opt out by dropping the new fields.
+    ancestor = command('merge-base', previous, candidate, optional='bounded_round' not in registry)
+    if ('engineering_round' in registry or 'engineering_delta' in registry
+            or (ancestor is not None and ancestor.decode().strip() != candidate)):
+        _verify_engineering_delta(command, candidate, raw)
     require(set(registry.get('files', {})) == allowed, 'post_full_registry_file_set')
     changed = set(filter(None, command('diff', '--name-only', '-z', baseline, candidate).decode().split('\0')))
     # Existing executable documentation carry-forward permits these projections;
@@ -280,6 +407,8 @@ def verify_registered_delta(root, baseline, candidate):
     return {'baseline_head': baseline, 'candidate_head': candidate,
             'registered_files': sorted(allowed), 'registry_sha256': hashlib.sha256(raw).hexdigest(),
             'bounded_round': registry.get('bounded_round'),
+            'engineering_round': registry.get('engineering_round'),
+            'engineering_delta': registry.get('engineering_delta'),
             'historical_full_results_relabelled': False}
 
 

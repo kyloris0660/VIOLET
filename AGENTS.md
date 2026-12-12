@@ -129,15 +129,17 @@ there. The detailed operating runbook lives at
 - Reference reviewed baselines by archive SHA256 and exact member paths; do
   not recursively package history. Large table/graph/text projections are
   temporary evidence, regardless of their filename extension.
-- The 2026-12-10 A2 round authorizes album ordering, registration bytes, review
-  #120 idempotent transaction closure, exact legacy cleanup, read-only T2 inventory,
-  candidate native/profile admission, and one fresh isolated copy only after
-  focused/PG/API, protection, time and 20 GB peak gates pass. No provider calls,
-  full non-E2E, original-production apply/switch, new-scope writes, merge/main/
-  force/reviewer/resolve/A3/mobile. The six-hour clock includes 30 minutes for delivery.
-  Preserve the six policy-blocked measuring files without retry or bypass.
-  One in-scope formal correction and at most one documentation child are
-  allowed. Deliver one candidate/package and stop for Lead; all A2 flags stay false.
+- The 2026-12-12 A2 owner instruction selects conditional P1. The December 10
+  grant is expired. Use the exact engineering_round in current-phase. Freeze
+  one candidate after focused regression, then require the registered suites,
+  full native replay and independent source proof before one fresh complete
+  copy. All 13 copy gates, a separate old-version restoration rehearsal and
+  fresh safety, time and ownership checks precede any production action.
+  Only one controlled fixed-T0 owned projection switch, normal entry checks
+  and one necessary rehearsed recovery are in scope. Keep general apply off.
+  No new calls, full non-E2E, media intake, main push, merge or A3. Reserve
+  the last two hours of 24 for safety and delivery. Do not retry blocked
+  cleanup. One package, at most one documentation child, then stop for Lead.
 
 ## Detailed references
 

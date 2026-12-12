@@ -78,19 +78,18 @@ dependency and process/session proof, no reparse traversal and no production
 or user-data deletion. Database cleanup uses quoted database-level statements,
 never deletion of cluster/base/WAL directories.
 
-The 2026-10-20 A2 round has a four-hour ceiling and zero provider calls.
-It authorizes album source-search wiring, review #119 public redaction, exact
-remaining-stock classification/cleanup, read-only fixed T1 inventory and native
-candidate/profile admission. One fresh isolated full copy is conditional on
-passing focused/real PG/API, native input/runtime, protection and remaining
-time/20 GB peak gates. Preserve policy-blocked six files without retry/bypass.
-Freeze one business candidate, allow at most one in-scope formal correction and
-one necessary documentation child, then one standard ZIP and cleanup/stop for
-Lead. New failures or comments do not expand scope. Original-production apply,
-switch, new-media writes, full non-E2E, provider, merge/main/force/reviewer/resolve,
-A3 and mobile work remain forbidden. Report the six round outcomes separately
-from all three false A2 flags. The evidence-lifetime conflict is a proposal only;
-do not weaken derive_result or retain entire verification copies permanently.
+The December 12 A2 grant has a fixed 24-hour window including a two-hour
+closeout reserve. Use the original branch and verified interpreter. Keep the
+previous ledger, fixed scope, real answers and two historical suites immutable.
+Verify the registered 35, 3 and 88 groups on C, then run cache-only once and
+independently verify its original sources. Retire the isolated test services
+before creating the single full copy. Verify all 13 gates and rehearse actual
+old-run recovery on that copy. A P1 switch requires current exclusive access,
+independent protection and sufficient measured time for live verification,
+twice the recovery duration, margin and closeout. Preserve the normal entry.
+Use the full live contract before evidence retirement. Keep the delivery-time
+receipt separate from active state and future acceptance. No retry of blocked
+cleanup, new imports, paid calls, full non-E2E, merge or main push. Stop for Lead.
 
 ### Architecture overview
 

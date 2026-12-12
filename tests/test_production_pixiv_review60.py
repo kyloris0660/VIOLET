@@ -154,6 +154,8 @@ def state_repo(tmp_path):
     git('commit', '-m', 'base')
     head = git('rev-parse', 'HEAD')
     state.update(target_met=True, candidate_head=head, result_path='docs/reports/production-pixiv-a2-summary.json')
+    state.pop('evidence_lifecycle', None)
+    state['engineering_progress'].update(stage='live', live_recheck_available=True)
     target = root / state['result_path']
     target.write_text(json.dumps(public_result(head)), encoding='utf-8')
     git('add', state['result_path']); git('commit', '-m', 'document result')
