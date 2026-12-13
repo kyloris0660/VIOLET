@@ -1,0 +1,348 @@
+{
+  "schema_version": "violet.a2.bounded-candidate-review.v1",
+  "phase": "PRODUCTION-PIXIV-A2",
+  "round": "2026-12-10",
+  "branch": "codex/production-pixiv-a2",
+  "pr": 153,
+  "candidate_head": "7f6935f3a5369c02e295f9600ef459306a62d37b",
+  "previous_delivery": "1041673112bb9af864d3f77dd639cc0e83aa50c0",
+  "accepted_main": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
+  "running_production_head": "44db0da0c1df2fe38434cacc57308f2c0e33ec0f",
+  "source_verified_at": "2026-12-11T06:08:28.069938+00:00",
+  "started_at": "2026-12-10T12:38:56Z",
+  "deadline": "2026-12-10T18:38:56Z",
+  "scope_fingerprint": "7e3db56668de893bfdde03dc979f16931954746c80c54f88bc41431667d30042",
+  "target_met": false,
+  "safe_to_merge": false,
+  "route_approved": false,
+  "copy_acceptance": false,
+  "original_production_window_ready": false,
+  "execution": {
+    "formal_corrections": 1,
+    "environment_corrections": 0,
+    "network_metadata_calls": 0,
+    "provider_calls": 0,
+    "production_writes": 0,
+    "new_media_imports": 0,
+    "full_suite_invocations": 0
+  },
+  "registration": {
+    "files": 57,
+    "sha256": "7eefb9b4cc62de37014fbccbff61fe2c2954e62afe7669fbbbd4723c48772baa",
+    "raw_bytes": 14004,
+    "lf": 252,
+    "cr": 0,
+    "registry_passed": true,
+    "separate_behavior_carry_passed": true
+  },
+  "tests": {
+    "focused": {
+      "counts": {
+        "failure": 0,
+        "error": 0,
+        "skipped": 0,
+        "passed": 20
+      },
+      "exit_code": 0,
+      "warnings": 0,
+      "start": "2026-12-10T12:54:10.746686+00:00",
+      "end": "2026-12-10T12:55:04.354282+00:00",
+      "argv_template": [
+        "<approved-python>",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "junit_family=xunit1",
+        "--basetemp=<owned-temp>/pytest-focused",
+        "--junitxml=<review-evidence>/focused.xml",
+        "tests/test_production_pixiv_a2_post_full_fix.py::test_post_full_source_contract_preserves_actual_full_baseline",
+        "tests/test_production_pixiv_a2_post_full_fix.py::test_post_full_source_contract_rejects_unregistered_or_changed_inputs",
+        "tests/test_production_pixiv_a2_post_full_fix.py::test_registry_requires_exact_lf_blob_even_when_json_is_equivalent",
+        "tests/test_scv2_px3_pixiv_product_integration.py::test_dry_run_apply_replay_query_and_rollback_are_real_boundaries",
+        "tests/test_scv2_px3_pixiv_product_integration.py::test_apply_rolls_back_core_and_product_rows_as_one_transaction",
+        "tests/test_scv2_px3_pixiv_product_integration.py::test_rollback_refuses_preexisting_core_scope",
+        "tests/test_scv2_px3_pixiv_product_integration.py::test_replay_detects_persisted_candidate_drift",
+        "tests/test_trusted_git.py::test_candidate_carry_rejects_committed_behavior_hidden_by_path_git",
+        "tests/test_trusted_git.py::test_candidate_carry_preserves_docs_without_path_or_inherited_git_controls",
+        "tests/test_trusted_git.py::test_candidate_carry_rejects_referenced_artifact_despite_path_grep_wrapper"
+      ]
+    },
+    "pg": {
+      "counts": {
+        "failure": 0,
+        "error": 0,
+        "skipped": 0,
+        "passed": 76
+      },
+      "exit_code": 0,
+      "warnings": 0,
+      "start": "2026-12-10T12:55:17.512922+00:00",
+      "end": "2026-12-10T12:56:55.447639+00:00",
+      "argv_template": [
+        "<approved-python>",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "junit_family=xunit1",
+        "--basetemp=<owned-temp>/pytest-pg",
+        "--junitxml=<review-evidence>/pg.xml",
+        "tests/test_production_pixiv_reviews117_118.py",
+        "tests/test_production_pixiv_a1.py::test_existing_source_api_refresh_formal_rollback_and_replacement",
+        "tests/test_production_pixiv_a1.py::test_revision_noop_and_transaction_rollback",
+        "tests/test_production_pixiv_a2_api.py::test_full_scope_source_change_withdrawal_and_formal_replacement",
+        "tests/test_production_pixiv_a2_api.py::test_cumulative_projection_search_and_owned_rollback_preserve_independent_consumer",
+        "tests/test_production_pixiv_a2.py::test_full_scope_replay_and_tail_exclusion",
+        "tests/test_production_pixiv_a2.py::test_projection_epoch_survives_redis_invalidation_outage",
+        "tests/test_production_pixiv_a2.py::test_cumulative_atomic_replacement_keeps_audit",
+        "tests/test_production_pixiv_a2.py::test_source_change_invalidates_prepared_replacement"
+      ]
+    },
+    "locks": {
+      "counts": {
+        "failure": 0,
+        "error": 0,
+        "skipped": 0,
+        "passed": 4
+      },
+      "exit_code": 0,
+      "warnings": 0,
+      "start": "2026-12-10T13:02:58.157612+00:00",
+      "end": "2026-12-10T13:03:09.757363+00:00",
+      "argv_template": [
+        "<approved-python>",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "junit_family=xunit1",
+        "--basetemp=<owned-temp>/pytest-locks",
+        "--junitxml=<review-evidence>/locks.xml",
+        "review-fixture/test_outer_wait.py"
+      ]
+    },
+    "edge": {
+      "counts": {
+        "failure": 1,
+        "error": 1,
+        "skipped": 0,
+        "passed": 0
+      },
+      "exit_code": 1,
+      "warnings": 3,
+      "start": "2026-12-10T13:05:21.655596+00:00",
+      "end": "2026-12-10T13:05:25.794193+00:00",
+      "argv_template": [
+        "<approved-python>",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "junit_family=xunit1",
+        "--basetemp=<owned-temp>/pytest-edge",
+        "--junitxml=<review-evidence>/edge.xml",
+        "review-fixture/test_edge_album.py"
+      ]
+    },
+    "edge-corrected": {
+      "counts": {
+        "failure": 0,
+        "error": 0,
+        "skipped": 0,
+        "passed": 1
+      },
+      "exit_code": 0,
+      "warnings": 4,
+      "start": "2026-12-10T13:06:01.860625+00:00",
+      "end": "2026-12-10T13:06:08.229729+00:00",
+      "argv_template": [
+        "<approved-python>",
+        "-m",
+        "pytest",
+        "-q",
+        "-o",
+        "junit_family=xunit1",
+        "--basetemp=<owned-temp>/pytest-edge-corrected",
+        "--junitxml=<review-evidence>/edge-corrected.xml",
+        "review-fixture/test_edge_album.py"
+      ]
+    }
+  },
+  "role": {
+    "budget_entries": 18436,
+    "cumulative_microusd": 13591064,
+    "raw_ledger_sha256": "93ecec6d1f6417f3e51fe4366247c65a9cf8cb97238a5e02903c96c9e111a19d",
+    "coverage": {
+      "candidate": 26352,
+      "unaccounted": 0,
+      "non_name": 22642,
+      "attempt_limit_reached": 26,
+      "unknown": 207
+    }
+  },
+  "native": {
+    "current_cache_only_status": "finished",
+    "exit_code": 0,
+    "manifest_generated": true,
+    "current_cache_only_passed": true,
+    "independent_full_native_passed": false,
+    "complex_run_result": "候选 cache-only 已通过，独立来源重放因中断未取得终态",
+    "started": "2026-12-10T13:12:50.856019+00:00",
+    "ended": "2026-12-10T16:46:00.591255+00:00",
+    "independent_started": "2026-12-10T16:46:51.892263+00:00",
+    "independent_ended": null,
+    "candidate_selected": {
+      "selected_pair_count": 31608,
+      "judgment_count": 31608,
+      "error_count": 0,
+      "remaining_missing_pair_count": 0
+    },
+    "run_id": "production-pixiv:059ac44da21c9fcb6a75840206f0673e",
+    "business_fingerprint": "28950456135b63802dff18e8c6cf7b4e39b67079528dbb4df57757e7f5794ca1",
+    "ledger_unchanged": true,
+    "stop_object": "独立完整来源门尚未取得通过收据。独立 verify_semantic_manifest 已进入原始来源校验，工作会话中断后进程不存在，结束时间、退出码与成功收据均缺失。原六小时执行窗口已到期。",
+    "preliminary_observer": {
+      "exit_code": 1,
+      "business_verifier_entered": false,
+      "reason": "lock_sentinel_mistaken_for_active_process",
+      "os_lock_probe": {
+        "exists": true,
+        "held": false,
+        "probe": "acquired and released original OS byte lock",
+        "modified": false,
+        "bytes": 1
+      }
+    }
+  },
+  "t2": {
+    "t0": 38114,
+    "t2": 38114,
+    "intersection": 38114,
+    "deleted": 0,
+    "old_media_field_changes": 0,
+    "source_records_t0": 3201,
+    "source_records_t2": 11655,
+    "old_source_records_changed": 581,
+    "old_source_records_deleted": 0,
+    "additional_source_records": 8454,
+    "additional_source_records_on_old_media": 8454,
+    "old_media_with_any_source_change": 9035,
+    "source_field_counts": {
+      "data_type_label": 463,
+      "status": 581,
+      "binding_revision": 581,
+      "provenance": 581,
+      "raw_metadata_json": 581,
+      "artist_id": 463,
+      "artist_name": 448,
+      "title": 448
+    },
+    "delta_media": 0,
+    "delta_media_with_work_page": 0,
+    "delta_distinct_work_pages": 0,
+    "delta_distinct_works": 0,
+    "delta_classifications": {}
+  },
+  "source_queue": {
+    "active_unbound": 4629,
+    "other_registered_unbound": 81,
+    "partial_scan": {
+      "entries": 1000,
+      "supported_files": 1000,
+      "resident_metadata": 920,
+      "registered_bound": 902,
+      "unregistered_filename": 93,
+      "offline_or_recall": 80,
+      "changed_registered_file": 5
+    },
+    "new_content_identity": "unknown_without_content_read_or_deduplication"
+  },
+  "frozen_quality_inputs": {
+    "actual_current_copy_run": false,
+    "recovered_count": 9,
+    "bytes": 9458822,
+    "baseline_controls": {
+      "original_80": 80,
+      "historical_recall_baseline_cases": 80,
+      "benchmark_baseline_matched_200": 240,
+      "current_quality_oracle": "correction21-quality-oracle-private.json",
+      "oracle_pairs": 59,
+      "separations": 2,
+      "identity_precision": 18
+    }
+  },
+  "copy_gates": {
+    "fresh_dump": "not_started",
+    "fresh_restore": "not_started",
+    "plan": "not_started",
+    "apply": "not_started",
+    "idempotent_replay": "not_started",
+    "rollback": "not_started",
+    "repeated_rollback": "not_started",
+    "reapply": "not_started",
+    "independent_ownership": "not_started",
+    "source_version_and_batch_equivalence": "not_started",
+    "full_80_precision_and_negatives": "not_started",
+    "copy_system_edge": "not_started",
+    "copy_240_performance": "not_started"
+  },
+  "production": {
+    "healthy": true,
+    "port": 8012,
+    "protection_passed": true,
+    "protected_tables": 20,
+    "tables_changed": [],
+    "read_enabled": true,
+    "apply_enabled": false,
+    "same_jobs": true,
+    "active_run_count": 1,
+    "media_bindings": 66572,
+    "owned_database_absent": true,
+    "owned_sessions": 0,
+    "owned_native_processes": 0
+  },
+  "disk": {
+    "opening": {
+      "logical": 115806524448,
+      "allocated": 116553931712,
+      "files": 385857,
+      "allocation_errors": 0,
+      "reparse_skipped": 1
+    },
+    "closing": {
+      "logical": 115689298567,
+      "allocated": 116433947680,
+      "files": 380974,
+      "allocation_errors": 0,
+      "reparse_skipped": 1
+    },
+    "shared_postgresql_cluster_allocated": 8746641152,
+    "c_free": 1333112381440,
+    "c_capacity": 4095593148416,
+    "original_images_allocated": 105513312656,
+    "removed_project_files_logical": 275239818,
+    "removed_previous_external_review": 1012385,
+    "dropped_legacy_db_logical": 115717811,
+    "remaining_old_dbs": 16,
+    "automatic_temp_cleanup_denied_bytes": 33395988,
+    "previous_policy_files": 6,
+    "scope_598_path_categories": {
+      "retain_registered_consumer": 41,
+      "retain_object_with_reparse_or_outside_approved_leaf_boundary": 1,
+      "retain_unique_or_unproven_legacy_inputs": 247,
+      "retire_exact_transport_leaves_with_source_copy_proof_retain_unique_outputs": 2,
+      "retain_test_storage_unique_fixture_or_consumer_unproved": 10,
+      "retain_temp_unproved_payload_or_owner": 279,
+      "retire_proven_generated_git_fixture": 18
+    },
+    "measurement_finished_at": "2026-12-11T06:08:20.648572+00:00"
+  },
+  "lead_checkpoint": "单轮交付后停止。复审完整副本的新窗口、复用的业务候选及其实际剩余门槛。",
+  "review_package": {
+    "bytes": 394730,
+    "sha256": "c1e9788684aabe1201781c5efa91cff2ebe5d846934213bfb12336f527c9f565",
+    "member_count": 96,
+    "member_verification_passed": true
+  }
+}

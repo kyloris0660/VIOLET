@@ -103,6 +103,43 @@ there. The detailed operating runbook lives at
   exact validation, artifacts, safety non-actions, current status, next owner
   decision, and engineering judgment.
 
+## Bounded rounds and evidence lifecycle
+
+- Owner and Lead set each round's permitted and forbidden actions, completion
+  and failure stops, and production advancement. New remote comments go to
+  the decision list; they do not expand the current execution authority.
+- Check the trusted remote once at opening and once at delivery. Do not poll
+  without a concrete change event. Stop at the round's named checkpoint.
+- Remove current temporary evidence after decisive contents have been captured.
+  At the next opening, remove the prior round's local evidence already uploaded
+  and accepted for review. Preserve concise facts and failure/decision records.
+- The steady state is documentation and one pending review ZIP no larger than
+  100,000,000 bytes. Keep unique, actually consumed runtime/maintenance inputs
+  separately as assets with paths, consumers, sizes and retirement conditions;
+  regenerated projections and verification copies are not maintenance inputs.
+- Default temporary verification peak is 20,000,000,000 bytes, including test
+  media, dumps, archives, extraction and temporary databases. Before exceeding
+  it, stop with an exact peak estimate and alternatives for Owner/Lead.
+  Historical stock is a cleanup target, not grounds to refuse authorized cleanup.
+- Future full acceptance may hold at most one full copy and one necessary
+  oracle, then delete them after use. They require that round's authorization.
+- Use standard compression and one streaming verification. Do not repeatedly
+  trial compression or develop transport algorithms for review packaging.
+  If extraction is necessary, use at most one copy and remove it after use.
+- Reference reviewed baselines by archive SHA256 and exact member paths; do
+  not recursively package history. Large table/graph/text projections are
+  temporary evidence, regardless of their filename extension.
+- For A2 R2.1 only, the owner separately granted P1 and M1 on PR #153.
+  The earlier execution and engineering grants are closed. Use r21_round in
+  current-phase. Preserve the fixed T0, zero new calls, original inputs, 20 GB
+  peak, one candidate after validation and one fresh isolated copy. Require all
+  thirteen gates, actual old-version recovery rehearsal, current protection
+  and sufficient recovery time before a single controlled production switch.
+  Reserve the final two of 24 hours for safety, delivery and ready merge checks.
+  Only after full live acceptance and an independent exact-head M1 decision
+  may this PR merge once through GitHub. Verify main. No direct main push,
+  extra reviewer, media import, third full non-E2E or A3. Stop on delivery.
+
 ## Detailed references
 
 - Runtime, architecture, testing tiers, server lifecycle, cloud ingestion,

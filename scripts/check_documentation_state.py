@@ -2431,6 +2431,10 @@ def _validate_scv2_px3_state(state: dict[str, Any], *, root: Path) -> None:
 
 
 def validate_state(state: dict[str, Any], *, root: Path = ROOT) -> None:
+    if state.get('phase_id') == 'PRODUCTION-PIXIV-A2':
+        from scripts.production_pixiv_a2_state import validate
+        validate(state, root)
+        return
     if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
         from scripts.production_import_recovery_state import validate
         validate(state, root)
@@ -3130,8 +3134,15 @@ def validate_git_ancestry(
     root: Path = ROOT,
     implementation_evidence: dict[str, Any] | None = None,
 ) -> None:
-    if state.get('phase_id') in {'PRODUCTION-PIXIV-A1', 'PRODUCTION-IMPORT-RECOVERY'}:
-        if _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD') != state['branch']:
+    if state.get('phase_id') in {'PRODUCTION-PIXIV-A1', 'PRODUCTION-IMPORT-RECOVERY', 'PRODUCTION-PIXIV-A2'}:
+        actual_branch = _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD')
+        if actual_branch == 'main' and state['phase_id'] == 'PRODUCTION-PIXIV-A2':
+            from scripts.production_pixiv_a2_post_full_fix import verify_r21_main
+            from scripts.production_pixiv_a2_state import validate_delivery_state
+            validate_delivery_state(state, root)
+            verify_r21_main(root, state['candidate_head'], state['production_candidate_head'],
+                            state.get('r21_runtime_proof'))
+        elif actual_branch != state['branch']:
             raise DocumentationStateError('a1_live_branch')
         if _trusted_git_value(root, 'merge-base', state['accepted_mainline_base'], 'HEAD') != state['accepted_mainline_base']:
             raise DocumentationStateError('a1_base_ancestry')
@@ -3404,6 +3415,12 @@ def _validate_scv2_px3_roadmaps(state: dict[str, Any], *, root: Path) -> None:
 
 
 def validate_roadmaps(state: dict[str, Any], *, root: Path = ROOT) -> None:
+    if state.get('phase_id') == 'PRODUCTION-PIXIV-A2':
+        for name in ('docs/project-roadmap.md', 'docs/roadmap/current-mainline-roadmap.md', 'docs/phase-contracts.md'):
+            content = (root / name).read_text(encoding='utf-8')
+            if re.findall(r'<!-- CURRENT_PHASE: ([^ ]+) -->', content) != ['PRODUCTION-PIXIV-A2']:
+                raise DocumentationStateError('pixiv_a2_roadmap_marker')
+        return
     if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
         for path in ACTIVE_ROUTE_PATHS:
             content = (root / path.relative_to(ROOT)).read_text(encoding='utf-8')
@@ -3876,6 +3893,9 @@ def _render_scv2_px3_handoff(state: dict[str, Any]) -> str:
 def render_handoff(state: dict[str, Any]) -> str:
     """Render the complete public-safe I2 planning handoff."""
 
+    if state.get('phase_id') == 'PRODUCTION-PIXIV-A2':
+        from scripts.production_pixiv_a2_state import render
+        return render(state)
     if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
         from scripts.production_import_recovery_state import render
         return render(state)
@@ -4005,12 +4025,33 @@ def write_handoff(state: dict[str, Any], *, path: Path = HANDOFF_PATH) -> None:
     temporary.replace(path)
 
 
+A2_PUBLIC_DOCUMENTS = (
+    'docs/reports/production-pixiv-a2-result.md',
+    'docs/current-handoff.md',
+    'docs/state/current-phase.json',
+)
+A2_PUBLIC_WINDOWS_ABSOLUTE_PATH = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z]:[\\/]')
+
+
+def validate_a2_public_text(serialized: str, label: str) -> None:
+    """Check this round's public text, including the separately supplied PR body."""
+    if ('\x00' in serialized
+            or any(pattern.search(serialized) for pattern in PUBLIC_FORBIDDEN)
+            or A2_PUBLIC_WINDOWS_ABSOLUTE_PATH.search(serialized)):
+        raise DocumentationStateError('public_a2_artifact_redaction_failure:' + label)
+
+
 def check_documentation_state(
     *,
     root: Path = ROOT,
     implementation_evidence: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     state = load_state(root / "docs" / "state" / "current-phase.json")
+    if state.get('phase_id') == 'PRODUCTION-PIXIV-A2':
+        public_paths = {root / relative for relative in A2_PUBLIC_DOCUMENTS}
+        public_paths.update((root / 'docs/state').glob('production-pixiv-a2*.json'))
+        for path in sorted(public_paths):
+            validate_a2_public_text(path.read_text(encoding='utf-8'), path.relative_to(root).as_posix())
     validate_state(state, root=root)
     if root.resolve() == ROOT.resolve():
         validate_git_ancestry(

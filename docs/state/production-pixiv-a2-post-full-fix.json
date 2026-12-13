@@ -1,0 +1,463 @@
+{
+  "schema_version": "violet.production-pixiv-a2.post-full-fix.v1",
+  "baseline_head": "d26bd0c5cde6865a2760a8c59b749a9fb4652ace",
+  "authorization": "owner-20260929-section-2.2-impact-verification",
+  "scope": "verified-launcher-runtime-metadata-live-source-revision-owned-business-chip-literal-component-and-source-git-release-gates",
+  "files": {
+    ".gitattributes": {
+      "before_sha256": "1a1dbe176bc233b499d35a57db7513f2941c99ab9759f177830c9149be99005b",
+      "after_sha256": "0c33750decb87bf15e4aa520157f251afbd8ece157f42ef0c2c0e8a4c4c34874"
+    },
+    "AGENTS.md": {
+      "before_sha256": "f7a39f8b955f26b381b71cf83fde9ed34f2342245027ea33ba92d076897bf6a0",
+      "after_sha256": "1a25023950d209ccd438e6fa7ef504e35ddeb446918cfc0ca61a45492e12edfb"
+    },
+    "backend/app/routes/albums.py": {
+      "before_sha256": "1db9e949433e254c53d596cc6577350a1365873ca662d466ae6371582e42f243",
+      "after_sha256": "4417d479d3b68de20c3145ac3b65329fa32c71ec19e422cd546b56ff9b33a888"
+    },
+    "backend/app/services/pixiv_product_integration_service.py": {
+      "before_sha256": "47ff7e01bcc55ce2d77777f77689d32848a30510857d2181fa929e4811a97430",
+      "after_sha256": "4c7401092ea804a547ffb4f9610842d614ad449b085372a39b623cae0f393006"
+    },
+    "backend/app/services/production_pixiv_pair_correction.py": {
+      "before_sha256": "ca118bcded130e1043e9ebd3afe245faf1211e51e29c1731b16990b1c124841f",
+      "after_sha256": "8f094f52f3778238d4801d8fb39e9afb8bf9adae77db27fe98b5cd7d8a8a4d85"
+    },
+    "backend/app/services/production_pixiv_release_inputs.py": {
+      "before_sha256": "4011f7296628eb393e5ed1969c50c544146ed138901f6836f0550a9d2194b808",
+      "after_sha256": "9782bf32b7b91e36e7f4ce134a7cd7f5b6afed10b477560cced9aba7e0786f65"
+    },
+    "backend/app/services/production_pixiv_release_provenance.py": {
+      "before_sha256": "2b73db3e16e7c54e00fccb9744489d70ca558ee5a70f3d26adec8d3cc1aabe10",
+      "after_sha256": "8cf46e018a7d67fee0ff2d328f1351ae680d18432222d2f891a5e5eff1d46b0b"
+    },
+    "backend/app/services/production_pixiv_role_extraction.py": {
+      "before_sha256": "286f861a58842384ce5b862fd67fc988c703ad3fbaaf73efc6a3a2f903ff87ca",
+      "after_sha256": "c7fd5bf31279299026b4fc56a9f0fcc8b50c0eeed54dd1d41aff923c5babc61a"
+    },
+    "backend/app/services/production_pixiv_role_recovery.py": {
+      "before_sha256": null,
+      "after_sha256": "bc351f349175026d8e8388990251f31bd0a9aa494bcc3c65963337eb4792ee35"
+    },
+    "backend/app/services/production_pixiv_role_sources.py": {
+      "before_sha256": null,
+      "after_sha256": "ac892b231826397c36d9c3cd6b085165c01dd41144183a410f20b035c46bfaeb"
+    },
+    "backend/app/services/production_pixiv_semantics.py": {
+      "before_sha256": "5e2f3490d8a0b4a0a3f348c5b0fa022af686f98f587829d8a3395f2cbfe2ad55",
+      "after_sha256": "39623895907c4bbce535ab544419c3a997b260f13b6fc446dc2a0edc5b716d05"
+    },
+    "backend/app/services/production_pixiv_service.py": {
+      "before_sha256": "ac69be2cb1afbfe7c7ca1f973f16f5eaf0fcb18a8bce4f9e0798d8158a7d365e",
+      "after_sha256": "3cff3d3bd34e79f4ca62c63e70445ddc2cab090a9d08214bc0723848f026d224"
+    },
+    "backend/app/services/source_concept_budget.py": {
+      "before_sha256": "236f32512630b3c5f050eaf394bd3c5215ba8eb97daa5dd915f8273586df1c57",
+      "after_sha256": "717a3fe4497ce0a6a562380672c2b6dbe9d3972a400da6b9cbfe588b9772cf99"
+    },
+    "backend/app/services/source_concept_resolver_service.py": {
+      "before_sha256": "b1639c8ee41001799a6bffc7d4a87cdb3b3223e7ac88c25d5145d736041f92e3",
+      "after_sha256": "04d20cf9fd096c3a5da0957bc1679204a6226dca1f58527ec60326999f7def2f"
+    },
+    "backend/app/services/source_concept_search_service.py": {
+      "before_sha256": "fc2b7f14691c5a536661aed9615971f116b9a9784840d85bd85bfb6d8c4d01bd",
+      "after_sha256": "2af2abadb0a6d9671c4f8a3d6b8acfdae756b9889f665fe2884777799b75b34f"
+    },
+    "backend/app/utils/cache.py": {
+      "before_sha256": "f6a47176b96a2ab8b1e14d986bf99bb2b882943960a4bb46b920048e82b69cf2",
+      "after_sha256": "ed0c935fffea41325ca5df3fbb2c5d717107b17d3aa2069975009f48c90743f7"
+    },
+    "docs/state/production-pixiv-a2-approved-projection.json": {
+      "before_sha256": null,
+      "after_sha256": "5097dfb1fa67aa17cf918da7d5040592e5a2497d90eac9e36515885a3925679d"
+    },
+    "docs/state/production-pixiv-a2-approved-run.json": {
+      "before_sha256": "7a9aa4e90bea750816445bddf49994bc39bdfe1920815c9b00de72105ed8cd83",
+      "after_sha256": "85c68cf0d1616e28b6492e91a94858f75a7e5df28a3f06fe468d04221972570a"
+    },
+    "docs/state/production-pixiv-a2-budget-prefix-compatibility.json": {
+      "before_sha256": null,
+      "after_sha256": "25f1948943cc49909d1c628176274d27e9d1dad2e5874864200a0c6d23f1c21f"
+    },
+    "docs/state/production-pixiv-a2-ignored-inputs.json": {
+      "before_sha256": "6c18d1b9b37e781005ea95543866142b05e304926ae6eaa559d5b6323e50d9c3",
+      "after_sha256": "bc965243942859cd2c184b457f09a631dbfd47ce8dda5b9ac12a2079aa2d09bc"
+    },
+    "docs/state/production-pixiv-a2-required-tests.json": {
+      "before_sha256": "2340d627b0f16cd124f539a340816cfa84255f68d38d1ccd195606135d13e238",
+      "after_sha256": "34688db7ad0253357bc1fd1ea61e9efc4eeb42f5cc5d16254a9530c62f4943e1"
+    },
+    "scripts/check_documentation_state.py": {
+      "before_sha256": "920a977112430cd39a213a14708197aeb7cb8fa01aa89750ecec5d75cd54a73c",
+      "after_sha256": "9774b32a4674ae20c8a52170e29bf59097361c8b46cfa3df597442d2cadfb6a8"
+    },
+    "scripts/check_production_pixiv_a2.py": {
+      "before_sha256": "0e580d2dc3e4d34b7eaee020aad879bffb15e8f175c57a48ba2e80c3afc490b2",
+      "after_sha256": "14df9e7e38f266aef4f9e3847cba161e9ccf73b171bf41d451fce462622f8703"
+    },
+    "scripts/production_pixiv_a2_evidence.py": {
+      "before_sha256": "a33c8a5e8c31a3ade1757c97e25b342039a926a3016c2fe92eac11f260655d36",
+      "after_sha256": "f4a845853129abf1862f27904b188c55a2a3244bf36a4585844680be0dcd1ddf"
+    },
+    "scripts/production_pixiv_a2_full_suite.py": {
+      "before_sha256": "29c109fff9fe3149a7ac70003ecae7be22c19c2087905680da7026f526a0d65d",
+      "after_sha256": "8c8e4e3b7d034c13da185dcef38abd482b20b98c66f061e6bf68924afa601e40"
+    },
+    "scripts/production_pixiv_a2_post_full_fix.py": {
+      "before_sha256": null,
+      "after_sha256": "d2c1b053f3f01c6c3c9e0b797fbf29b38a368ced320c2224e59836caed25205b"
+    },
+    "scripts/production_pixiv_a2_service_evidence.py": {
+      "before_sha256": "26430a1baf3f2663871bc7d842ab9b23c560eca3cb96d16a2f4b9dc3262411b9",
+      "after_sha256": "b73b75eee72b555252f0976e79e81d836599838800a6ec62ff68b338ec9a5779"
+    },
+    "scripts/production_pixiv_a2_state.py": {
+      "before_sha256": "b7be5d4b8b142f2b5353ce0f0e5a2beb1fdb256a9e3e58df63268ccdccf446bb",
+      "after_sha256": "f6806dd588248a719ca5673529f1f8c5c98113e3f24e030a14ee64f77fdba895"
+    },
+    "scripts/production_pixiv_budget_authority.py": {
+      "before_sha256": "2094979b1c6e1427b81513e46128d6f136c660ca205215e7d841ce182a567744",
+      "after_sha256": "27a20b36948d1cff9ef1c9ef4f9e5e7e109c697f1777212a657e8ed325b9686a"
+    },
+    "scripts/production_pixiv_runtime_snapshot.py": {
+      "before_sha256": null,
+      "after_sha256": "6d8b6f494e7ab902cb906081bb6603693a50e1f8b7f124dd3ff616cd542abbf1"
+    },
+    "scripts/trusted_git.py": {
+      "before_sha256": "dbaf88fa5d6dec33d65571a5f0438f55e768bb92f5f300c87c397c5b747b86bf",
+      "after_sha256": "26080c26731ea8a78d76cca7492de61aa73dab2c4aca28039583fcc02dfb9691"
+    },
+    "scripts/violet_production_control.py": {
+      "before_sha256": "d0c51d6cb5a8122d4610b1daa458920b4e0894931c0d375567338e37c6aef69f",
+      "after_sha256": "cef1cefa49c5e890fdcd06cedb53f72848af5928e20da53b39702c10bbb4708e"
+    },
+    "tests/test_production_launcher_control.py": {
+      "before_sha256": "a173941d085e4326d54625cfda23e32e0722c0c53f60e5523cbe32d2c45991d6",
+      "after_sha256": "30258ba45ca1df45b50ebb0273cebe3e396cbabb6326462d423971055b4109f3"
+    },
+    "tests/test_production_pixiv_a1_contract.py": {
+      "before_sha256": "779754bb8589e0b6aaa0928046e991d036aba8b1b88da616a832417831a70669",
+      "after_sha256": "1061bed6658ed07cb40ea5f6517afe83229b3fc8c2d30725d96c654627fa1d27"
+    },
+    "tests/test_production_pixiv_a2.py": {
+      "before_sha256": "59689ff3747349dd0e274365a3005eb3b7f24b07461cfc1167fb2272eec96f08",
+      "after_sha256": "8eceafded556e436f4cf037a19a221b364ae91e43301d95d94791a830238450a"
+    },
+    "tests/test_production_pixiv_a2_api.py": {
+      "before_sha256": "a6ea06fd5c74fbd3721bd15b929ef7a6f9ecd52e86b58e93678023c047b3fc66",
+      "after_sha256": "8cfbf6cd72e8b528d2cf1819e9c21df0dfb165d5a6b017c525ead584c67b71f2"
+    },
+    "tests/test_production_pixiv_a2_evidence.py": {
+      "before_sha256": "9349d7186bd6c2e01dd57be066bd3210375098ca1181f956a522629cd160953a",
+      "after_sha256": "e282fde0bf3beb70e4906b2b484d34f0b781172fb41bf1172fd9f5155816bf33"
+    },
+    "tests/test_production_pixiv_a2_post_full_fix.py": {
+      "before_sha256": null,
+      "after_sha256": "f9330630ab73486f41d3a4cc516deb0562dc44f6d8502949c70812d7e6988a31"
+    },
+    "tests/test_production_pixiv_adjudication.py": {
+      "before_sha256": "797bb70fd86cf43fb017ffcbeae051537678b03f4ed2300d35f7279281cd1b52",
+      "after_sha256": "8b959da2deecaa85e258edd08276748be6b30d6e77f7ed667bb0d00dc7841529"
+    },
+    "tests/test_production_pixiv_correction29.py": {
+      "before_sha256": "937978c4cff0f5766c186c68d6f07c712e08a721b2e8c36eb62e2312675d1caf",
+      "after_sha256": "904f6c30f8316b42b1a22ca6662c3563da2a95b832f11352f1782e949cc9ccb5"
+    },
+    "tests/test_production_pixiv_correction_gates.py": {
+      "before_sha256": "8b458344d5f23bfa9bb8cbda6b7a5bc1e7606e6e22b36038555ec1c11d713b83",
+      "after_sha256": "ff62785ee2139bdab4afc9929654301742e2c87e2d02a157aa42f79a7733fc20"
+    },
+    "tests/test_production_pixiv_prefix_keyword_recall.py": {
+      "before_sha256": null,
+      "after_sha256": "b756394d6f4164aa59c34ed4bba34dce29dadc779f7884ae06e411aaba146fd6"
+    },
+    "tests/test_production_pixiv_release_inputs.py": {
+      "before_sha256": "0f65d341fbb208dd21730b2af2f206d7566a0abf70a26d919414b3a1ac0b2941",
+      "after_sha256": "df5f6dbe974c3a9f24f278b5caae0e5c0cee19245c5df0d62716b1316ad58787"
+    },
+    "tests/test_production_pixiv_review60.py": {
+      "before_sha256": "6b9f5a6527ae9e6ac8867b168fe02e4999b0eea69e83e1b9058b13e7fcfe01f2",
+      "after_sha256": "0a2da770301a52177582362767d0c09877d4cf155ad2ac45a7274c5f9a262bd8"
+    },
+    "tests/test_production_pixiv_review68.py": {
+      "before_sha256": "16c7f66a00b87133c0c6663c2d7c7e0d957fb54cc6c693d329a1e31faecf3718",
+      "after_sha256": "5e9e1c2198577dd6158a8e7468a2b322fdcdea1b17dec133f4a80f21e13efb37"
+    },
+    "tests/test_production_pixiv_review79.py": {
+      "before_sha256": "d5e895dccc58654a9009ebd878615674a76a3464fbd1081da8315f7a32d0a287",
+      "after_sha256": "3cf7834b72ac83386ca4951aca8a155ec67fffe035182435691395bd101970d3"
+    },
+    "tests/test_production_pixiv_reviews107_109.py": {
+      "before_sha256": null,
+      "after_sha256": "d805bbf995e046b3c749cb28a12654cadb53f926a9da82d3bba8cc0fe275b88e"
+    },
+    "tests/test_production_pixiv_reviews110_111.py": {
+      "before_sha256": null,
+      "after_sha256": "90d612ad53d7abc63c5fa26157a3be50a70d63ced75acbf149f46c31df93b132"
+    },
+    "tests/test_production_pixiv_reviews113_114.py": {
+      "before_sha256": null,
+      "after_sha256": "89bab3559fb936d5ce15f345c30641e400e4f9374f56ee2f2357c47861c0acdf"
+    },
+    "tests/test_production_pixiv_reviews117_118.py": {
+      "before_sha256": null,
+      "after_sha256": "7e74ee9c79cc54158ea92c272794134bc1ce9f83cf92c77ae5f51168081fb453"
+    },
+    "tests/test_production_pixiv_role_coverage.py": {
+      "before_sha256": "f2fbbfef8aedca3f1bc238f26d8bb740c581e11b73f00fb80c70317d4b63edec",
+      "after_sha256": "c28b9339d7fbcc23349fd6196cf094f42feb05db217f8f9084f745cd780ec30f"
+    },
+    "tests/test_production_pixiv_role_extraction.py": {
+      "before_sha256": "42cff373aeb0898a7d4183b8d30f3a16c8f20770d180217758c9f00ca1946cb0",
+      "after_sha256": "2a92340b6c24e7b11a12fc41906e692e2a5ee228673ea2bc847067744365f66d"
+    },
+    "tests/test_production_pixiv_role_recovery.py": {
+      "before_sha256": null,
+      "after_sha256": "6539fa0c3d1d80910fc1ded73b0f71cab8d03973d27e53853882f8cb0d4c0434"
+    },
+    "tests/test_production_pixiv_role_sources.py": {
+      "before_sha256": null,
+      "after_sha256": "4d371b89f455c7d49ec89798bdc7c75005bccc2c5425a50cf1bcd5e1a12d4ef2"
+    },
+    "tests/test_production_pixiv_runtime_snapshot.py": {
+      "before_sha256": null,
+      "after_sha256": "54550df1b439add0a8ca374fcb05057cccb7d6ab6e73177dcda5452273a9ba3e"
+    },
+    "tests/test_source_concept_task_budget.py": {
+      "before_sha256": "e81d877d2dbf7de05ae67e005fdd0fe40f6cdd49634c8d9581cc5d44944275dc",
+      "after_sha256": "3131a41a5002e64ffbbee381836a8ce3305e39ae05a15a94fc32b6c97d2e2a9c"
+    },
+    "tests/test_trusted_git.py": {
+      "before_sha256": "ba1d17d23ba2c1cc68b652c7f01fa0e2114337913388914f19ef27223cd43078",
+      "after_sha256": "ed336dfd88504f1ac002307303ba8479cf07a794d01e2fafe5bfda9cc07c3c82"
+    },
+    "tests/test_production_pixiv_review89.py": {
+      "before_sha256": "b89ba8dab58b3c6c265ad9e6d165a4c89d555f7ef4ecfe3c5a21dcd348faec2c",
+      "after_sha256": "27b707049acdd3f8bbe4b9e0c82e2b54edd4d3df9d2968904c46229c3bc47f8c"
+    }
+  },
+  "source_recovery_authorization": {
+    "file": "VIOLET-A2-来源恢复与最终收口执行任务-20261003.md",
+    "sha256": "928faaa4bc04a5f7e021023e4c87341c5da5d44c9eafd3194d96bde89af0bf75",
+    "scope": "9543 original role records; valid siblings, current views and necessary original targets only",
+    "original_ledger_rewrite_authorized": false,
+    "identity_policy_expansion_authorized": false
+  },
+  "bounded_round": {
+    "owner_task": "VIOLET-A2-候选修复与完整副本验收任务-20261210.md",
+    "owner_task_sha256": "73d47b2ffa0fae1e6060389060a7605f9568091660726cb511fd175d5790938e",
+    "previous_delivery_head": "1041673112bb9af864d3f77dd639cc0e83aa50c0",
+    "scope": "album_order_registry_bytes_review120_and_bounded_candidate_copy_admission",
+    "additional_full_invocations": 0,
+    "provider_calls": 0,
+    "production_acceptance_claimed": false
+  },
+  "engineering_round": {
+    "owner_task": "VIOLET-A2-工程交付任务-20261212.md",
+    "owner_task_sha256": "4e6ea7a10f6fed6aa939d21e867256094ad002e15e5cda771f704027b6111146",
+    "bundle_sha256": "0560b173760e55a2bb31537bcc73ec3efc8ba565248631107da6a46d012db3e1",
+    "previous_delivery_head": "6f4fea9e88bb58c2709fb12bf58a20878f259975",
+    "round_id": "a2-20261212-141825-p1",
+    "mode": "P1",
+    "started_at_utc": "2026-12-12T14:18:25Z",
+    "advancement_cutoff_utc": "2026-12-13T12:18:25Z",
+    "deadline_utc": "2026-12-13T14:18:25Z",
+    "unattended_limit_seconds": 86400,
+    "closeout_reserve_seconds": 7200,
+    "temporary_peak_limit_bytes": 20000000000,
+    "review_package_limit_bytes": 100000000,
+    "additional_full_invocations": 0,
+    "provider_calls": 0,
+    "new_media_imports": 0,
+    "formal_candidate_limit": 1,
+    "formal_correction_allowance": 1,
+    "environment_correction_allowance": 1,
+    "isolated_copy_limit": 1,
+    "controlled_production_window_limit": 1,
+    "forward_commit_limit": 1,
+    "necessary_rehearsed_recovery_limit": 1,
+    "scope_fingerprint": "7e3db56668de893bfdde03dc979f16931954746c80c54f88bc41431667d30042",
+    "replace_only": "scv2-px3:762dd305bc4c468ae65df18213f5861f",
+    "approved_projection": "scv2-px3:61bf88218dee4f1236e155ee9ea10862",
+    "production_requires_all": [
+      "current_candidate_validation_and_raw_evidence",
+      "cache_only_native_and_independent_original_sources",
+      "all_13_fresh_copy_gates",
+      "old_production_recovery_rehearsal_on_same_copy",
+      "live_identity_scope_ownership_assets_and_current_backup",
+      "no_conflicting_activity_or_unexplained_locks",
+      "normal_launcher_and_isolated_edge_available",
+      "independent_supervision_and_rehearsed_recovery",
+      "remaining_validation_plus_twice_recovery_plus_margin_and_closeout",
+      "peak_space_within_limit",
+      "fresh_full_production_plan_bound_to_fixed_t0"
+    ],
+    "stop_after_delivery": true
+  },
+  "engineering_delta": {
+    "previous_registry_sha256": "7eefb9b4cc62de37014fbccbff61fe2c2954e62afe7669fbbbd4723c48772baa",
+    "files": {
+      "AGENTS.md": {
+        "before_sha256": "6a87acb0480efa47373bf4c1ec313bc763ecd1a3cecb0469da7710d3a433bed1",
+        "after_sha256": "761155329ea5c45edd1e4c42ecc96075ec3f89a98c01c72acf72046928c66a64"
+      },
+      "scripts/production_pixiv_a2_post_full_fix.py": {
+        "before_sha256": "8fe68030e9798869525e8b1508fd82eefd2d3035c61172de9058426bc13c9344",
+        "after_sha256": "526e3689c1e1f038b63b946704008bfc42e47533a130f84e1bd6ca71b75bddf3"
+      },
+      "scripts/production_pixiv_a2_state.py": {
+        "before_sha256": "09228bce054636c8222952bd245a4ca75af51bdcdc080cd203e5ce6774d7d75f",
+        "after_sha256": "a8c6f24adfa42f11d13c6de6611d284d57371d882a682e2beb636df63cb3e8d9"
+      },
+      "tests/test_production_pixiv_a2.py": {
+        "before_sha256": "3ace2725ded449967409849fe6b22f09ea485a94548e77f66329412f3a919b31",
+        "after_sha256": "4239d19dba90824812fc30edeca0e7834591ede70112ca618ff3670644ed9dd9"
+      },
+      "tests/test_production_pixiv_a2_post_full_fix.py": {
+        "before_sha256": "6fe8144410ffdb58c6442e64acc651e0cfb37913516ec22bfe30ad3ffdbd7bd6",
+        "after_sha256": "01bf2fb063e6c36c09eeff4dc9920823ddd9929e3338b08be0046dcc2a18af73"
+      },
+      "tests/test_production_pixiv_review60.py": {
+        "before_sha256": "2ebd9a47f5230bf91b672e371f55857777a809a0718c05d7f7602ab25fdb2c51",
+        "after_sha256": "f7c2e089203e482743715967bf633bd5ef218a79a7a06f8eace69f83b76ba0c5"
+      }
+    }
+  },
+  "r21_round": {
+    "owner_task": "VIOLET-A2-R2.1-最终交付与合并.md",
+    "owner_task_sha256": "c0de5b52504b006dd459c2a1246680787d98e171cb35c2e2d4e6eabeff74881c",
+    "bundle_sha256": "a2e8c70d4d6843bc21af93e4875fbdccb27b3005058215c95f9f1afc51b836d2",
+    "previous_delivery_head": "197c7a8e56ac936fb862303384ed82dc46d34fa2",
+    "previous_business_head": "433bc3dd48937d16325c49f492ecf9dc7bacdf54",
+    "accepted_mainline_base": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
+    "round_id": "a2-r21-20261213-000058",
+    "started_at_utc": "2026-12-12T16:00:58.8449690Z",
+    "advancement_cutoff_utc": "2026-12-13T14:00:58.8449690Z",
+    "deadline_utc": "2026-12-13T16:00:58.8449690Z",
+    "unattended_limit_seconds": 86400,
+    "closeout_reserve_seconds": 7200,
+    "temporary_peak_limit_bytes": 20000000000,
+    "review_package_limit_bytes": 100000000,
+    "provider_calls": 0,
+    "new_media_imports": 0,
+    "additional_full_invocations": 0,
+    "unpublished_candidate_replacement_limit": 1,
+    "isolated_copy_limit": 1,
+    "P1": true,
+    "scope_fingerprint": "7e3db56668de893bfdde03dc979f16931954746c80c54f88bc41431667d30042",
+    "replace_only": "scv2-px3:762dd305bc4c468ae65df18213f5861f",
+    "approved_projection": "scv2-px3:61bf88218dee4f1236e155ee9ea10862",
+    "controlled_production_window_limit": 1,
+    "necessary_rehearsed_recovery_limit": 1,
+    "production_requires_all": [
+      "current_candidate_validation_and_raw_evidence",
+      "cache_only_native_and_independent_original_sources",
+      "all_13_fresh_copy_gates",
+      "old_production_recovery_rehearsal_on_same_copy",
+      "live_identity_scope_ownership_assets_and_current_backup",
+      "no_conflicting_activity_or_unexplained_locks",
+      "normal_launcher_and_isolated_edge_available",
+      "independent_supervision_and_rehearsed_recovery",
+      "remaining_validation_plus_twice_recovery_plus_margin_and_closeout",
+      "peak_space_within_limit",
+      "fresh_full_production_plan_bound_to_fixed_t0"
+    ],
+    "M1": true,
+    "repository": "kyloris0660/VIOLET",
+    "pr_number": 153,
+    "merge_attempt_limit": 1,
+    "merge_requires_all": [
+      "verified_production_delivery",
+      "separate_final_review_go",
+      "exact_reviewed_head_and_base",
+      "required_checks_and_repository_rules"
+    ],
+    "stop_after_delivery": true
+  },
+  "r21_delta": {
+    "previous_registry_sha256": "3f5f5355220bf651824df60b197f09e23ed66854d4b12ea77a5292d7aa054b19",
+    "files": {
+      "AGENTS.md": {
+        "before_sha256": "761155329ea5c45edd1e4c42ecc96075ec3f89a98c01c72acf72046928c66a64",
+        "after_sha256": "1a25023950d209ccd438e6fa7ef504e35ddeb446918cfc0ca61a45492e12edfb"
+      },
+      "backend/app/services/production_pixiv_service.py": {
+        "before_sha256": "e18c4e6dd222073ac85d6c3cb67a12381a72a240fb1cf4cefaf89103b1e53fde",
+        "after_sha256": "3cff3d3bd34e79f4ca62c63e70445ddc2cab090a9d08214bc0723848f026d224"
+      },
+      "backend/app/services/source_concept_budget.py": {
+        "before_sha256": "da798e3fbabad3412528d44f72a2944b8395acb86554a9a0c58bfb9aaf85209d",
+        "after_sha256": "717a3fe4497ce0a6a562380672c2b6dbe9d3972a400da6b9cbfe588b9772cf99"
+      },
+      "docs/current-handoff.md": {
+        "before_sha256": "8b554f60fb42a19c75dfc48ebc8c9fdb1fcc8df50fc46618c94c4e5fbd362801",
+        "after_sha256": "a6508316d982929ac73ff001e2461a05597773a053644d2e3aa90b58b74ecc10"
+      },
+      "docs/development/agent-runbook.md": {
+        "before_sha256": "3edba82a8a8f93b8b4a79618f381f2c96fdf0d6a351d86b7e726fb335f7fcf1d",
+        "after_sha256": "1220dfe60d916d5cadf5730383b1b391f35a177b1bef8b3c5b599a184ee02afa"
+      },
+      "docs/phase-contracts.md": {
+        "before_sha256": "8ac40ff7bb22fdf34ee04ef6f4b0ed032336a2893a65a7213c842760f51da9c1",
+        "after_sha256": "b3f553511e548a1b77c34a8cb311dff5cbc117f33c80ab40d0332c823e516df6"
+      },
+      "docs/plans/production-pixiv-a2.md": {
+        "before_sha256": "44677fc7cd79a1c5a495843d17f8c2ab3950102584629e36540f616bcf9e3420",
+        "after_sha256": "4f1e9eceb37d8e4eb0aea13aaafdc73423922e1ab0ed7c03567cd90b2c2fe3bc"
+      },
+      "docs/project-roadmap.md": {
+        "before_sha256": "1350fb1453588d321b4a9c1a8bbfa92f701046ec9342e57f26e6647b744e1cdd",
+        "after_sha256": "86974c785d23fc6daf434f436c30057ccbacc9f063b65d8115f104ed03eb3ea2"
+      },
+      "docs/roadmap/current-mainline-roadmap.md": {
+        "before_sha256": "45f2c58ea8dbd433bb7da77dcb74bf799735be77b2ce191fcf78f952ce45e6e6",
+        "after_sha256": "ebeef72167f9640425e1f63f1f8e82d9be71e8fdb8c6395257dd170b62d6e2fa"
+      },
+      "docs/state/current-phase.json": {
+        "before_sha256": "4b922ba2a6e1f47397dafbb11a354b4f3cea6e88f0a5c4f666bcf82717b95a89",
+        "after_sha256": "791f9b0225bca582c2efb8ce2da6ab7553b63cdfc4c4d9f43f191f7090adbd86"
+      },
+      "scripts/check_documentation_state.py": {
+        "before_sha256": "45df9e0064d45ac2d818ef3d9827f7236f2221e14afffe789b696c83f83dca81",
+        "after_sha256": "9774b32a4674ae20c8a52170e29bf59097361c8b46cfa3df597442d2cadfb6a8"
+      },
+      "scripts/production_pixiv_a2_post_full_fix.py": {
+        "before_sha256": "526e3689c1e1f038b63b946704008bfc42e47533a130f84e1bd6ca71b75bddf3",
+        "after_sha256": "d2c1b053f3f01c6c3c9e0b797fbf29b38a368ced320c2224e59836caed25205b"
+      },
+      "scripts/production_pixiv_a2_state.py": {
+        "before_sha256": "a8c6f24adfa42f11d13c6de6611d284d57371d882a682e2beb636df63cb3e8d9",
+        "after_sha256": "f6806dd588248a719ca5673529f1f8c5c98113e3f24e030a14ee64f77fdba895"
+      },
+      "tests/test_production_pixiv_a2.py": {
+        "before_sha256": "4239d19dba90824812fc30edeca0e7834591ede70112ca618ff3670644ed9dd9",
+        "after_sha256": "8eceafded556e436f4cf037a19a221b364ae91e43301d95d94791a830238450a"
+      },
+      "tests/test_production_pixiv_a2_api.py": {
+        "before_sha256": "94c15ddc09c657674af9f7221d99cf1b00bbe7dacaf388617604ba254d46a338",
+        "after_sha256": "8cfbf6cd72e8b528d2cf1819e9c21df0dfb165d5a6b017c525ead584c67b71f2"
+      },
+      "tests/test_production_pixiv_a2_post_full_fix.py": {
+        "before_sha256": "01bf2fb063e6c36c09eeff4dc9920823ddd9929e3338b08be0046dcc2a18af73",
+        "after_sha256": "f9330630ab73486f41d3a4cc516deb0562dc44f6d8502949c70812d7e6988a31"
+      },
+      "tests/test_production_pixiv_release_inputs.py": {
+        "before_sha256": "08173d2f565e275938cada11be4e99a1899f347667e67ef2f4cfd1f8c72ddda5",
+        "after_sha256": "df5f6dbe974c3a9f24f278b5caae0e5c0cee19245c5df0d62716b1316ad58787"
+      },
+      "tests/test_production_pixiv_review60.py": {
+        "before_sha256": "f7c2e089203e482743715967bf633bd5ef218a79a7a06f8eace69f83b76ba0c5",
+        "after_sha256": "0a2da770301a52177582362767d0c09877d4cf155ad2ac45a7274c5f9a262bd8"
+      },
+      "tests/test_production_pixiv_review89.py": {
+        "before_sha256": "b89ba8dab58b3c6c265ad9e6d165a4c89d555f7ef4ecfe3c5a21dcd348faec2c",
+        "after_sha256": "27b707049acdd3f8bbe4b9e0c82e2b54edd4d3df9d2968904c46229c3bc47f8c"
+      },
+      "tests/test_source_concept_task_budget.py": {
+        "before_sha256": "2fa0ef4048909ffa646f5aa15c9aedc8eedadb00d1be13c1898e126e7d590c99",
+        "after_sha256": "3131a41a5002e64ffbbee381836a8ce3305e39ae05a15a94fc32b6c97d2e2a9c"
+      }
+    }
+  }
+}

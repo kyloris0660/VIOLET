@@ -1,10 +1,10 @@
 # V.I.O.L.E.T. Project Roadmap
 
-<!-- CURRENT_PHASE: PRODUCTION-IMPORT-RECOVERY -->
+<!-- CURRENT_PHASE: PRODUCTION-PIXIV-A2 -->
 
-当前路线为生产导入可靠性修复与实际恢复，依据28号任务执行。PR #151 已接受并合并；A1报告与契约为历史工程证据。
-三个连续步骤和授权见 `docs/plans/production-import-recovery.md`。当前状态只以 `docs/state/current-phase.json` 为准。
-负责人复审与合并、候选部署和长期启动入口分别核实；执行代理不合并、不推 main、不追加 reviewer。不启动 Pixiv A2/A3。
+总体路线仍为A2：固定全量Pixiv metadata与概念链进入原生产。PR #151与#152已接受并合并。
+唯一当前状态为`docs/state/current-phase.json`；本轮具体授权见`docs/plans/production-pixiv-a2.md`。
+R2.1 固定 T0，metadata仅回放，USD 30 历史累计上限不变。生产 P1 以正式回归、原答、新鲜完整副本、旧版实际恢复和现场保护为前提。只允许一次自有投影切换。所有者另授 M1，仅在工程通过及最终独立复核后才可由 GitHub 合并 #153。禁止直接推主线。24 小时含两小时收尾，临时峰值 20 GB。新媒体和 A3 均未启动。
 
 ## 历史 PX3 基线记录
 
@@ -129,3 +129,6 @@ PR #149 merge authority is consumed. Original read-only database backup and inde
 The next original-database operation requires separate owner approval and fresh actual-target selection, product and binding fingerprints. Copy acceptance never authorizes original apply. The provider-smoke template is non-executable until its work bound is actually enforced. Deferred gates: `SCV2_PX3_METADATA_REFRESH_BINDING_GATE` before metadata refresh/ongoing original use; `SCV2_PX3_POLICY_VERSION_CAPTURE_GATE` before the next PX2 policy version change. Existing multiworker and workspace debt remains open.
 
 Final restored-copy checkpoint: 852 canonical focused tests passed on implementation HEAD `306cc811fb0b49a5450ffb419edf115562045515`; independent synthetic and private PostgreSQL contracts passed. The full non-E2E suite ran once (4384 passed, 22 skipped, 11 raw failures); seven environment failures and three documentation assertions were closed by targeted validation, while missing original AI execution evidence reproduced on exact base. See [controlled-canary evidence and boundaries](development/scv2-px3-controlled-canary.md) for detail. The one-time PR #150 merge permission expires automatically when that PR is merged; original writes and normal startup remain unauthorized.
+
+
+本轮实际停止（2026-10-20）：业务候选4c936e10；focused首轮12通过/4环境错误、唯一TEMP修正后原4项通过；PG/API 57通过/2分页排序失败。依据第二次正式失败规则冻结。T1新增0、保护表20/20不变。旧遗留删除、完整native与副本验收未执行完；详见当前结果报告，交付后等待Lead下一轮裁决。

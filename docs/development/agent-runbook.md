@@ -42,6 +42,58 @@ The project goal is a personal, local anime image library with Danbooru-style ta
 - Run the same check before commit, push, stop, handoff, and final response.
   Do not defer current-state documentation until the end of a phase.
 
+### Finite execution rounds and local evidence
+
+Owner/Lead define the allowed actions, forbidden actions, acceptance and failure
+stops of each round. Execute only that scope. New remote feedback is a decision
+item, not automatic authorization to continue repair or start the next round.
+Perform one concentrated trusted-remote check at opening and one at delivery;
+do not poll without a concrete change event. Follow the current owner deadline
+without resetting it through a restart, coordinator or child task.
+
+After decisive evidence is captured in the review package, remove that round's
+temporary test databases, media, dumps, extracted copies and intermediate
+outputs. Remove already uploaded and accepted prior-round local evidence at
+the next opening. Keep concise original failure and decision facts. The default
+steady state is documentation plus one pending review ZIP <=100,000,000 bytes.
+List unique actual runtime/maintenance inputs separately with their exact paths,
+consumers, sizes and retirement conditions; never relabel validation copies or
+large table/graph/text projections as permanent documents or assets.
+
+Default new temporary peak is 20,000,000,000 bytes across files and databases.
+If a necessary operation would exceed it, stop before starting and give the
+estimated peak plus alternatives to Owner/Lead. Old excessive stock is an
+authorized cleanup target and does not prevent starting that cleanup. A future
+authorized full acceptance may have at most one full copy and one necessary
+oracle, then must remove them after use. This does not grant full acceptance
+authority to a bounded repair round.
+
+Use standard compression, one streaming archive verification, and at most one
+extraction if actually needed, with removal after use. Do not iterate compression
+trials or invent packaging/transport algorithms to fit the byte cap. Reference
+an audited baseline using its exact archive SHA256 and member paths, with
+sufficient decisive evidence for the new conclusion; do not recursively embed
+all prior artifacts. Destructive cleanup still requires exact resolved paths,
+dependency and process/session proof, no reparse traversal and no production
+or user-data deletion. Database cleanup uses quoted database-level statements,
+never deletion of cluster/base/WAL directories.
+
+The A2 R2.1 grant has a fixed 24-hour window including a two-hour
+closeout reserve. Use the original branch and verified interpreter. Keep the
+previous ledger, fixed scope, real answers and two historical suites immutable.
+Verify the registered 35, 3 and 88 groups on C, then run cache-only once and
+independently verify its original sources. Retire the isolated test services
+before creating the single full copy. Verify all 13 gates and rehearse actual
+old-run recovery on that copy. A P1 switch requires current exclusive access,
+independent protection and sufficient measured time for live verification,
+twice the recovery duration, margin and closeout. Preserve the normal entry.
+Use the full live contract before evidence retirement. Keep the delivery-time
+receipt separate from active state and future acceptance. No retry of blocked
+cleanup, new imports, paid calls, full non-E2E or direct main push. For #153
+only, the owner delegated a separate M1 decision after full acceptance. A GO
+requires the exact reviewed head and mandatory GitHub checks. Merge once via
+GitHub, verify main and stop. This does not constitute personal acceptance.
+
 ### Architecture overview
 
 - **Backend:** FastAPI (Python 3.10+), SQLAlchemy ORM, PostgreSQL 17
@@ -240,6 +292,8 @@ Every phase that claims completion must declare an executable phase contract. Th
 Documentation, prompt memory, reviewer attention, and narrative reports are not sufficient gates. Executable contracts are mandatory for any phase involving DB writes, provider calls, LLM calls, route decisions, review packs, source metadata, Entity bridge, destructive operations, scale-up, or any reusable pipeline output that later phases rely on. If no matching contract exists, create or extend the contract first, add focused tests for fail-closed behavior, and only then run the phase.
 
 ### Artifact lifecycle classification
+
+项目所有者2026-09-21要求A2及同类交付提供一个可独立复审、压缩后不超过100,000,000字节的单文件ZIP，包含必要原始记录、失败和负约束、实际验证与相对路径索引，不以分卷或外部下载替代决定性证据。2026-10-11任务已覆盖全历史本机永久保留和反复解包要求：仅保留逐路径证明真实消费者的唯一运行维护输入、简明文档及一个待审小ZIP；纯验证、运输和已接收旧包本地材料及时清理。默认标准压缩及一次流式核验，确需解包最多一份用后删除；交付实际字节、SHA256、流式结果及未入包必要资产的路径、用途、大小和失效时点。
 
 Every new script, tool, report, or generated artifact must be classified in the PR body or final report:
 
