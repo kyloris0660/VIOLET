@@ -8,6 +8,7 @@ loading_indicator, page_navigation, popular_tags_section, sidebar_start, sidebar
         <!-- Main Content -->
         <div class="xl:col-span-4 lg:col-span-3">
 
+            <a class="v-return" href="/albums">← 全部相册</a>
             <!-- Album Info -->
             <div class="surface p-3 border mb-4">
                 <div id="album-breadcrumb" class="text-xs text-secondary"></div>
@@ -46,6 +47,7 @@ loading_indicator, page_navigation, popular_tags_section, sidebar_start, sidebar
         {{ sidebar_start() }}
 
         <h3 class="text-sm font-bold mb-3 pb-2 border-b">{{ t('albums.album_details') }}</h3>
+        <div class="v-subheading">相册信息</div>
         <div id="album-details" class="text-xs mb-4"></div>
 
         {{ rating_filter('desktop', mode=sidebar_filter_mode, custom_buttons=sidebar_custom_buttons) }}

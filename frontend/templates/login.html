@@ -2,15 +2,18 @@
 
 {% block title %}Login - {{ app_name }}{% endblock %}
 
+{% set show_header = false %}
+{% set show_footer = false %}
 {% block pwa %}{% endblock %}
 
 {% block content %}
 <div class="container mx-auto px-4 py-8 flex items-center justify-center min-h-[calc(100vh-200px)]">
     <div class="w-full max-w-md">
-        <div class="surface p-8 border">
+        <div class="surface p-8 border v-account">
+            <img src="/static/img/violet-logo.png" class="v-mark" alt="" width="52" height="52">
             <h1 class="text-xl font-bold mb-6 text-center">{{ t('login.title', app_name=app_name) }}</h1>
 
-            <div id="login-error" style="display: none;" class="bg-danger tag-text p-3 mb-4 text-xs"></div>
+            <div id="login-error" role="alert" style="display: none;" class="bg-danger tag-text p-3 mb-4 text-xs"></div>
 
             <form id="login-form">
                 <div class="mb-4">

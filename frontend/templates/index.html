@@ -4,7 +4,8 @@ loading_indicator, page_navigation, popular_tags_section, sidebar_start, sidebar
 
 {% block content %}
 <div class="container mx-auto px-4 py-4">
-    {{ content_class_filter('mobile') }}
+<div class="v-page-heading"><div><h1 id="v-gallery-title">{{ "搜索结果" if request.query_params.get("q") else "图库" }}</h1><span id="v-total" role="status">正在载入…</span> <small id="v-latency" class="v-muted"></small></div><button class="v-subtle" id="v-new" hidden>查看新图</button><a href="/daily" data-daily-brief class="v-status v-small-only" hidden></a></div>
+        {{ content_class_filter('mobile') }}
     {% if sidebar_filter_mode == 'custom' and sidebar_custom_buttons %}
     {{ custom_filter('mobile', sidebar_custom_buttons) }}
     {% endif %}
@@ -20,12 +21,14 @@ loading_indicator, page_navigation, popular_tags_section, sidebar_start, sidebar
                 class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 2xl:grid-cols-8 gap-2">
             </div>
 
+            <div class="v-empty" id="v-recover" hidden><p>试试移除一个条件，或切回全部分类。来源未核实的图片仍可按本地标签查找。</p><a href="/">返回图库</a> <button type="button" onclick="location.reload()">重新载入</button></div>
             {{ page_navigation() }}
             {{ loading_indicator() }}
         </div>
 
         <!-- Sidebar -->
         {{ sidebar_start() }}
+        {% if is_admin(request) %}<a href="/daily" data-daily-brief class="v-status v-wide-only" hidden>同步</a>{% endif %}
         {{ content_class_filter('desktop') }}
         {% if sidebar_filter_mode == 'custom' and sidebar_custom_buttons %}
         {{ custom_filter('desktop', sidebar_custom_buttons) }}

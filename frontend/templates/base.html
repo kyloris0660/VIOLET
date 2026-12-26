@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ current_language() }}">
 {% from "components/icons.html" import dice_icon %}
 
 <head>
@@ -57,34 +57,39 @@
         })();
     </script>
     {% endif %}
+<link rel="stylesheet" href="/static/css/daily.css?v={{ cache_buster }}">
     {% block extra_css %}{% endblock %}
     {% block head_extra %}{% endblock %}
 </head>
 
-<body class="bg text text-xs flex flex-col h-screen overflow-hidden"
+<body data-section="{{ request.url.path.strip('/').split('/')[0] or 'library' }}" class="bg text text-xs flex flex-col h-screen overflow-hidden"
     data-sidebar-mode="{{ sidebar_filter_mode if sidebar_filter_mode is defined else 'rating' }}">
     {% if show_header is not defined or show_header %}
     {% block header %}
+    {% set daily_member = is_admin(request) %}
+    <a href="#main-scroll" class="v-skip">跳至内容</a>
     <header id="main-header"
         class="surface border-b z-50 shrink-0 fixed top-0 w-full transition-transform duration-300 ease-in-out">
         <div class="container mx-auto px-4 py-2">
             <div class="flex items-center justify-between gap-4">
-                <a href="/" class="text-lg font-bold text-primary transition-colors hover:text-primary">
+                <a href="/" aria-label="V.I.O.L.E.T. 图库" class="v-brand text-lg font-bold text-primary transition-colors hover:text-primary">
                     <span class="flex items-center gap-2">
                         <img src="/static/img/violet-logo.png" alt="V.I.O.L.E.T." width="28" height="28" class="rounded">
-                        {{ app_name }}
+                        <span>{{ app_name }}</span>
                     </span>
                 </a>
 
+<div class="v-quick">{% if daily_member %}<a href="/albums">相册</a><a href="/daily">同步</a>{% endif %}</div>
                 <!-- Desktop Search -->
                 <div class="flex-1 max-w-2xl hidden sm:block">
                     <form id="search-form" class="flex gap-2 items-center">
                         <div class="relative flex-1">
                             <input type="text" id="search-input" name="q"
-                                placeholder="{{ t('nav.search_placeholder') }}"
+                                aria-label="搜索图库" placeholder="中文标签、作者、作品或原词，用空格组合"
                                 value="{{ request.query_params.get('q', '') }}"
                                 class="w-full bg px-3 py-1 border text text-xs focus:outline-none focus:border-primary hover:border-primary transition-colors">
                         </div>
+                        <button type="submit" class="v-find" aria-label="提交搜索">搜索</button>
                         <button type="button" id="search-random-btn"
                             class="p-1 border bg text hover:border-primary transition-colors"
                             title="{{ t('search.random') }}">
@@ -107,12 +112,14 @@
                 <!-- Desktop Navigation -->
                 <nav class="hidden sm:block">
                     <ul class="flex gap-2 items-center">
+                        <li><a href="/" class="v-nav" data-nav="/">图库</a></li>
                         <li id="nav-albums-item">
                             <a href="/albums"
                                 class="block bg border px-3 py-1 hover:border-primary transition-colors {{ 'text-primary' if request.url.path.startswith('/albums') or request.url.path.startswith('/album/') else 'text' }}">
                                 {{ t('common.albums') }}
                             </a>
                         </li>
+                        {% if daily_member %}<li><a href="/daily" class="v-nav" data-nav="/daily"><span class="v-dot"></span>同步</a></li>{% endif %}
                         <li>
                             <a href="/admin"
                                 class="block bg border px-3 py-1 hover:border-primary transition-colors {{ 'text-primary' if request.url.path.startswith('/admin') else 'text' }}">
@@ -186,6 +193,7 @@
             <!-- Mobile Navigation -->
             <nav id="mobile-menu" class="sm:hidden hidden border-y my-2">
                 <ul class="flex flex-col py-2 gap-1">
+                    <li><a class="btn-dark w-full justify-start px-4 py-2" href="/">图库</a></li>
                     <li id="nav-albums-item-mobile">
                         <a href="/albums"
                             class="btn-dark w-full justify-start px-4 py-2 {{ 'text-primary' if request.url.path.startswith('/albums') or request.url.path.startswith('/album/') else 'text' }}">
@@ -217,10 +225,11 @@
                 <form id="search-form-mobile" class="flex gap-2 items-center">
                     <div class="relative flex-1">
                         <input type="text" id="search-input-mobile" name="q"
-                            placeholder="{{ t('nav.search_placeholder') }}"
+                            aria-label="搜索图库" placeholder="中文、原词、作者或作品"
                             value="{{ request.query_params.get('q', '') }}"
                             class="w-full bg px-3 py-2 border text text-xs focus:outline-none focus:border-primary hover:border-primary transition-colors">
                     </div>
+                    <button type="submit" class="v-find">搜索</button>
                     <button type="button" id="search-random-btn-mobile"
                         class="p-2 border bg hover:border-primary transition-colors" title="{{ t('search.random') }}">
                         {{ dice_icon() }}
@@ -232,7 +241,7 @@
     {% endblock %}
     {% endif %}
 
-    <main id="main-scroll" class="flex-1 h-full overflow-y-auto flex flex-col">
+    <main id="main-scroll" tabindex="-1" class="flex-1 h-full overflow-y-auto flex flex-col">
         <div class="flex-1 w-full">
             {% block content %}{% endblock %}
         </div>
@@ -266,6 +275,7 @@
         {% endif %}
     </main>
 
+    <script defer src="/static/js/daily.js?v={{ cache_buster }}"></script>
     <script src="/static/js/modal-helper.js?v={{ cache_buster }}"></script>
     <script src="/static/js/tag-localization.js?v={{ cache_buster }}"></script>
     <script src="/static/js/main.js?v={{ cache_buster }}"></script>
@@ -305,6 +315,7 @@
                 mainScroll.style.paddingTop = `${height}px`;
             };
 
+            new ResizeObserver(adjustPadding).observe(header);
             adjustPadding();
             window.addEventListener('resize', adjustPadding);
 
@@ -318,7 +329,7 @@
                     return;
                 }
 
-                if (currentScroll > lastScrollTop && currentScroll > 60) {
+                if (currentScroll > lastScrollTop && currentScroll > 110 && !header.contains(document.activeElement)) {
                     header.classList.add('-translate-y-full');
                 }
                 else if (currentScroll < lastScrollTop) {
