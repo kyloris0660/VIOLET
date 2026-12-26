@@ -143,5 +143,11 @@ def update_recovery(source_item_id: int, body: RecoveryAction, db: Session = Dep
         item.sync_state = "deferred_unprocessed"
         item.import_status = "deferred"
         item.deferred_reason = "not_processed_budget_stop"
+    from ...services.daily import installed, sql
+    if body.action == "resume" and installed(db):
+        sql(db, """UPDATE violet_daily_item i SET state='retry',reason=NULL,available=now(),updated=clock_timestamp()
+            FROM violet_daily_control c WHERE c.id=1 AND i.live AND i.scope=c.scope
+            AND i.source_item_id=:id AND i.state='deferred' AND i.media_id IS NULL
+            AND i.root_id=:root AND i.path_hash=:h""",id=item.id,root=item.source_root_id,h=item.relative_path_hash)
     db.commit()
     return dict(source_item_id=item.id, disposition=disposition(item))

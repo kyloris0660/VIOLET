@@ -304,11 +304,15 @@ def reconcile(db, binding):
                    stages={"import": "new" if v["facts"].get("created_media") else "duplicate"},
                    facts={"visible_at": now().isoformat(), "run_id": run.id})
         else:
-            failure = bool(event and event.item_state == "failed")
+            # A failed run or an interrupted per-file admission must not cause
+            # an unbounded immediate redispatch of exactly the same failure.
+            failure = bool((event and (event.item_state == "failed" or event.item_state.startswith("skipped_")))
+                           or run.status == "failed" or (event and event.item_state=="attempt_in_progress"
+                                                        and run.status not in ("running","pending","cancelled")))
             attempts = v["attempts"] + int(failure)
             change(db, version, state=("retry" if attempts < 3 else "deferred") if failure else "queued",
                    source_item_id=item.id if item else None, attempts=attempts,
-                   reason=(item.failure_reason or "read_error") if failure else None,
+                   reason=((item.failure_reason if item else None) or (event.reason if event else None) or "read_error") if failure else None,
                    stages={"import": "failed" if failure else "pending"},
                    available=now()+timedelta(seconds=300 * attempts if failure else 0))
         if run.status in ("running", "pending", "cancelling"):

@@ -130,6 +130,10 @@ def localize(db, v):
         invalidate_translation_cache()
         advance(db)
     stage = "awaiting_budget" if pending else ("ready" if words else "not_applicable")
+    source=db.get(DynamicSourceItem,v["source_item_id"])
+    if not source or (source.media_id,source.file_size,source.mtime_ns)!=(v["media_id"],v["size_bytes"],v["mtime_ns"]):
+        raise ValueError("stale_local_binding")
+    source.localization_status={"ready":"localized","not_applicable":"skipped_no_localizable_tags"}.get(stage,stage)
     change(db, v["version"], stages={"translation": stage},
            facts={"tags": len(confirmed), "localizable": len(words), "translated": len(names),
                   "local_terms_pending": pending, "translation_at": now().isoformat()})
@@ -166,9 +170,9 @@ def process(db, version, active):
     if eligibility == "non_target":
         class_dependents(db,media.id,suppress=True)
         source.ai_tagging_status = "ai_tagging_skipped_non_target"
-        source.localization_status = "not_applicable"
+        source.localization_status = "localization_not_applicable_non_target"
         change(db, version, stages={"local": "non_target", "translation": "not_applicable"},
-               facts={"local_terms_pending": [], "local_at": now().isoformat()})
+               facts={"local_terms_pending": [], "tags":0, "translated":0, "local_at": now().isoformat()})
         db.commit()
         return "non_target"
     if eligibility not in ("eligible", "eligible_unknown") or not settings.AI_TAGGING_ENABLED:
@@ -209,7 +213,7 @@ def process(db, version, active):
     change(db, version, stages={"local": "ready"}, facts=facts)
     # Durable inference result first, then a recoverable, cheap dictionary join.
     db.commit()
-    source.localization_status = localize(db, current(db, version))
+    localize(db, current(db, version))
     db.commit()
     return "ready"
 
@@ -254,7 +258,7 @@ def recheck_terms(db,scope):
 
 
 def consume_missing(db,binding,active):
-    """Only public LD/WD labels. A model answer is never an identity decision by itself."""
+    """Only public provider and WD labels. A model answer is never an identity decision by itself."""
     from . import daily_budget as budget
     budget.check_book(binding.get("book"), now())
     if not active():

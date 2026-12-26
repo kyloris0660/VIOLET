@@ -65,7 +65,10 @@ def git(*args):
 
 def check_release(info):
     if git("rev-parse", "HEAD") != info["release"]:
-        raise ValueError("release_changed")
+        # Only the repository's tested, docs-only carry-forward scope is valid.
+        from scripts.trusted_git import candidate_behavior_carry_forward
+        if testing() or not candidate_behavior_carry_forward(ROOT,info["release"]):
+            raise ValueError("release_changed")
     paths = ("backend", "frontend", "scripts", "launcher", "run.py", "main.py")
     if (not testing() and git("status","--porcelain","-uall","--", *paths)):
         raise ValueError("runtime_drift")

@@ -5,7 +5,7 @@
 ## 本轮
 
 - A3-DAILY-LIBRARY · V27.2
-- 状态为 A3_V272_IMPLEMENTING。
+- 状态为 A3_V272_ISOLATED_VALIDATION。
 - 分支为 codex/a3-daily-library。
 - PR #152 已合并，保留导入恢复机制。
 - PR #154 合并后从 48305a09d6dcb128bf2667f0480a41d69ed63a3a 起步。
