@@ -217,12 +217,12 @@
       "operator": "执行代理依据项目所有者授权完成"
     }
   ],
-  "phase_id": "PIXIV-SOURCE-FIXES",
-  "branch": "codex/pixiv-source-resolution-fixes",
-  "accepted_mainline_base": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
-  "previous_phase_pr_number": 152,
+  "phase_id": "A3-DAILY-LIBRARY",
+  "branch": "codex/a3-daily-library",
+  "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
+  "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "SOURCE_FIXES_ONLY_A2_RELEASE_FROZEN",
+  "current_status": "A3_V272_IMPLEMENTING",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
@@ -231,23 +231,27 @@
     "route_approved": false
   },
   "authorities": {
-    "production": false,
-    "additive_migration": false,
-    "source_read": false,
-    "import_copy": false,
-    "bounded_existing_downstream": false,
+    "production": "managed_after_rehearsal",
+    "additive_migration": "reviewed_daily_tables_only",
+    "source_read": "selected_ready_only",
+    "import_copy": "small_batch_then_verified_paths",
+    "bounded_existing_downstream": "linked_only",
     "merge": false,
     "push_main": false,
     "additional_reviewer": false,
     "pixiv_apply": false,
     "new_provider": false,
     "original_file_mutation": false,
-    "provider_network": false,
-    "llm": false,
+    "provider_network": "known_pixiv_metadata",
+    "llm": "official_openai_minimal_text_200_usd_combined",
     "truth_mutation": false,
-    "auto_sync": false
+    "auto_sync": "verified_app_lifetime_until_disabled"
   },
   "durable_links": [
+    {
+      "label": "日常更新与回切",
+      "path": "docs/plans/daily-library.md"
+    },
     {
       "label": "实施与恢复方案",
       "path": "docs/plans/production-import-recovery.md"
@@ -273,5 +277,10 @@
       "path": "docs/roadmap/current-mainline-roadmap.md"
     }
   ],
-  "updated_at": "2026-12-26"
+  "updated_at": "2026-12-26",
+  "execution_plan_sha256": "902d3f18b6769c698c447258e5897e75e30abdae7396efd0e35c9b313128a9b5",
+  "execution_window": {
+    "agent_max_minutes": 240,
+    "handoff_minutes": 15
+  }
 }

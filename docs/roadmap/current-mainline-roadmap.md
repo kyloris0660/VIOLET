@@ -1,10 +1,11 @@
 # Current Mainline Roadmap
 
-<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->
+<!-- CURRENT_PHASE: A3-DAILY-LIBRARY -->
 
-PR #152 已合并。当前只从其主线提取 Pixiv 作品识别与来源分组修复。
-PR #153 保留对照，冻结在线替换。合并独立修复不代表部署、生产验收或启动 A3。
-下一目标为图库增量导入与日常检索，执行范围由项目所有者另行确定。
+PR #154 已合并。当前执行 V27.2，验证自动入库、离线处理、来源证据、中文检索和日常界面。
+阶段契约为 `daily_library_v272`，统一入口 `scripts/check_phase_contract.py` 使用
+`--repo-root` 和 `--daily-evidence`。运行与回切见 docs/plans/daily-library.md。
+PR #153 冻结原替换，保持开放。下列历史授权仅适用于各自版本。
 
 ## 历史 PX3 基线记录
 

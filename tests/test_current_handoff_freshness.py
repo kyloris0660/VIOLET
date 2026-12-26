@@ -44,7 +44,11 @@ def test_live_git_binds_pr148_merge_and_px3_implementation_evidence() -> None:
     state = json.loads(STATE_PATH.read_text(encoding='utf-8'))
     documentation_state.validate_git_ancestry(state, root=ROOT)
     assert documentation_state._trusted_git_value(ROOT,'merge-base',state['accepted_mainline_base'],'HEAD') == state['accepted_mainline_base']
-    assert state['previous_phase_pr_number'] == 150
+    assert state['previous_phase_pr_number'] == 154
+    assert state['accepted_mainline_base'] == documentation_state.A3_BASE
+    assert documentation_state._trusted_git_value(ROOT, 'rev-parse', documentation_state.A3_BASE + '^2') == (
+        '2149ee6489d59a41d7e7aff11e2c0a3172bbc28a'
+    )
 
 
 @pytest.mark.parametrize(
@@ -172,7 +176,7 @@ def test_handoff_is_exact_generated_projection() -> None:
     state = json.loads(STATE_PATH.read_text(encoding='utf-8'))
     actual = (ROOT/'docs/current-handoff.md').read_text(encoding='utf-8')
     assert actual == documentation_state.render_handoff(state)
-    assert 'PIXIV-SOURCE-FIXES' in actual
+    assert 'A3-DAILY-LIBRARY' in actual
     assert '项目负责人复审' in actual
     assert '原图、人工标签、相册、确认实体保留' in actual
 
@@ -181,7 +185,7 @@ def test_active_markers_and_contract_commands_are_consistent() -> None:
     state=json.loads(STATE_PATH.read_text(encoding='utf-8'))
     documentation_state.validate_roadmaps(state,root=ROOT)
     for relative in ('docs/project-roadmap.md','docs/roadmap/current-mainline-roadmap.md','docs/phase-contracts.md'):
-        assert (ROOT/relative).read_text(encoding='utf-8').count('<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->') == 1
+        assert (ROOT/relative).read_text(encoding='utf-8').count('<!-- CURRENT_PHASE: A3-DAILY-LIBRARY -->') == 1
     assert 'production_pixiv_a1_v1' in (ROOT/'docs/phase-contracts.md').read_text(encoding='utf-8')
 
 
@@ -200,14 +204,14 @@ def test_conflicting_current_marker_fails_closed(tmp_path: Path) -> None:
     target = docs / "project-roadmap.md"
     target.write_text(
         target.read_text(encoding="utf-8").replace(
-            "<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->",
+            "<!-- CURRENT_PHASE: A3-DAILY-LIBRARY -->",
             "<!-- CURRENT_PHASE: SCV2-PX2 -->",
         ),
         encoding="utf-8",
     )
     with pytest.raises(
         documentation_state.DocumentationStateError,
-        match="source_fixes_roadmap_marker",
+        match="daily_roadmap_marker",
     ):
         documentation_state.validate_roadmaps(json.loads(STATE_PATH.read_text(encoding='utf-8')), root=tmp_path)
 
@@ -227,5 +231,5 @@ def test_public_state_rejects_nul_and_private_path() -> None:
 def test_documentation_checker_returns_current_phase_result() -> None:
     result=documentation_state.check_documentation_state(root=ROOT)
     assert result['passed'] is True
-    assert result['phase_id']=='PIXIV-SOURCE-FIXES'
+    assert result['phase_id']=='A3-DAILY-LIBRARY'
     assert result['current_status']==json.loads(STATE_PATH.read_text(encoding='utf-8'))['current_status']

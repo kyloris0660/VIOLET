@@ -183,6 +183,7 @@ class ContractRepositoryContext:
     scv2_px3_evidence: object | None = None
     production_pixiv_a1_evidence: object | None = None
     production_import_recovery_evidence: object | None = None
+    daily_evidence: Path | None = None
 
 
 def load_summary_file(path: str | Path) -> dict[str, Any]:
@@ -213,6 +214,13 @@ def check_phase_contract(
     _check_forbidden_stages(contract, summary, result)
 
     for check_name in contract.custom_checks:
+        if check_name == "daily_library":
+            from .daily import verify
+            try:
+                verify(summary, repository_context)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                result.fail("daily_evidence_invalid", str(exc))
+            continue
         if check_name == 'production_import_recovery':
             from scripts.check_production_import_recovery import check_public_result, derive_result
             try:

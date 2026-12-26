@@ -2430,6 +2430,103 @@ def _validate_scv2_px3_state(state: dict[str, Any], *, root: Path) -> None:
             )
 
 
+A3 = "A3-DAILY-LIBRARY"
+A3_BASE = "48305a09d6dcb128bf2667f0480a41d69ed63a3a"
+A3_DIGEST = "902d3f18b6769c698c447258e5897e75e30abdae7396efd0e35c9b313128a9b5"
+
+
+def daily_state(root: Path, checkpoint: str) -> dict:
+    prior = json.loads(_trusted_git_value(root, "show", f"{A3_BASE}:docs/state/current-phase.json"))
+    if checkpoint not in {"IMPLEMENTING", "ISOLATED_VALIDATION", "MANAGED_TRIAL", "REVIEW"}:
+        raise DocumentationStateError("daily_forbidden_checkpoint")
+    return {
+        **prior,
+        "phase_id": A3,
+        "branch": "codex/a3-daily-library",
+        "accepted_mainline_base": A3_BASE,
+        "previous_phase_pr_number": 154,
+        "current_status": "A3_V272_" + checkpoint,
+        "execution_plan_sha256": A3_DIGEST,
+        "execution_window": {"agent_max_minutes": 240, "handoff_minutes": 15},
+        "authorities": {
+            **prior["authorities"],
+            "source_read": "selected_ready_only",
+            "production": "managed_after_rehearsal",
+            "additive_migration": "reviewed_daily_tables_only",
+            "import_copy": "small_batch_then_verified_paths",
+            "bounded_existing_downstream": "linked_only",
+            "provider_network": "known_pixiv_metadata",
+            "llm": "official_openai_minimal_text_200_usd_combined",
+            "auto_sync": "verified_app_lifetime_until_disabled",
+        },
+        "durable_links": [
+            {"label": "日常更新与回切", "path": "docs/plans/daily-library.md"},
+            *prior["durable_links"],
+        ],
+    }
+
+
+def daily_handoff(state: dict) -> str:
+    links = "\n".join(f"- {_link_for_handoff(link)}" for link in state["durable_links"])
+    return f"""# V.I.O.L.E.T. 当前交接
+
+由 docs/state/current-phase.json 生成，修改状态后重新生成。
+
+## 本轮
+
+- {state['phase_id']} · V27.2
+- 状态为 {state['current_status']}。
+- 分支为 {state['branch']}。
+- PR #152 已合并，保留导入恢复机制。
+- PR #154 合并后从 {state['accepted_mainline_base']} 起步。
+- PR #153 保留开放，对照版本为 {state['comparison_head']}。
+- 旧投影替换冻结，历史分母不变。
+
+## 日常使用
+
+- 日常根的新文件落稳后先出现缩略图。
+- 分类后按目标策略离线打标。
+- 作品和页按来源版本独立关联。
+- 中文、原词与作者组合检索，详情展示依据。
+- 进度按入库、离线、来源、译名和可搜分开。
+- 自动开关、暂停和手动补救共存。
+- 退出应用停止派发，正常启动复核后续做。
+
+## 写入边界
+
+- 项目所有者批准本轮实施和独立的产品运行范围。
+- 先在隔离环境验证旧图、重启、故障、恢复和受管入口。
+- 确认备份试恢与旧版回切后做小批。
+- 只有查回和保护验证通过的路径方可扩大。
+- 限核定注册根的稳定就绪原图，跳过占位和越界项。
+- 原图、人工标签、相册、确认实体保留。
+- 来源与普通标签分开，建议不写身份真值。
+- 只启用明确授权的受管消费者，禁用全局实验开关。
+
+## 独立的外部边界
+
+- 已知作品的元数据才可经原有合规通道获取。
+- 仅允许 OpenAI 官方接口所需的最小公开文本。
+- 所有付费路径共用每月 200 美元的上限。
+- 北京时间和 UTC 取更紧余量，未知支出保留预留。
+- 账目不清时暂停相关付费任务，继续本地处理。
+- A2 不运行新 provider、LLM 或整库替换。
+
+## 交付与复审
+
+- 本文件不证明生产正在运行。
+- 实际部署、功能开关、剩余量及费用以本轮本机实证为准。
+- 未批准合并、直推主线或发起额外审阅。
+- 产品用户人工体验未签。
+- 代理交付后停工，由项目负责人复审。
+- 同一受管版本的已验证开关可在产品运行时继续。
+
+## 持久引用
+
+{links}
+"""
+
+
 SOURCE_FIXES = "PIXIV-SOURCE-FIXES"
 SOURCE_BASE = "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d"
 
@@ -2461,6 +2558,13 @@ def _validate_source_fixes(state: dict[str, Any], root: Path) -> None:
 
 
 def validate_state(state: dict[str, Any], *, root: Path = ROOT) -> None:
+    if state.get("phase_id") == A3:
+        expected = daily_state(root, str(state.get("current_status")).removeprefix("A3_V272_"))
+        if json.dumps(state, sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise DocumentationStateError("daily_forbidden_state_drift")
+        if any(not (root / item["path"]).is_file() for item in expected["durable_links"]):
+            raise DocumentationStateError("daily_missing_link")
+        return
     if state.get("phase_id") == SOURCE_FIXES:
         _validate_source_fixes(state, root)
         return
@@ -3167,6 +3271,10 @@ def validate_git_ancestry(
         if _trusted_git_value(root, "merge-base", SOURCE_BASE, "HEAD") != SOURCE_BASE:
             raise DocumentationStateError("source_fixes_base_ancestry")
         return
+    if state.get("phase_id") == A3:
+        if _trusted_git_value(root, "merge-base", A3_BASE, "HEAD") != A3_BASE:
+            raise DocumentationStateError("daily_base_ancestry")
+        return
     if state.get('phase_id') in {'PRODUCTION-PIXIV-A1', 'PRODUCTION-IMPORT-RECOVERY'}:
         if _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD') != state['branch']:
             raise DocumentationStateError('a1_live_branch')
@@ -3441,10 +3549,12 @@ def _validate_scv2_px3_roadmaps(state: dict[str, Any], *, root: Path) -> None:
 
 
 def validate_roadmaps(state: dict[str, Any], *, root: Path = ROOT) -> None:
-    if state.get("phase_id") in {SOURCE_FIXES, "PRODUCTION-IMPORT-RECOVERY"}:
+    if state.get("phase_id") in {SOURCE_FIXES, A3, "PRODUCTION-IMPORT-RECOVERY"}:
         for path in ACTIVE_ROUTE_PATHS:
             content = (root / path.relative_to(ROOT)).read_text(encoding='utf-8')
             if re.findall(r'<!-- CURRENT_PHASE: ([^ ]+) -->', content) != [state["phase_id"]]:
+                if state["phase_id"] == A3:
+                    raise DocumentationStateError("daily_roadmap_marker")
                 if state["phase_id"] == SOURCE_FIXES:
                     raise DocumentationStateError("source_fixes_roadmap_marker")
                 raise DocumentationStateError("import_recovery_roadmap_marker")
@@ -3914,6 +4024,9 @@ def _render_scv2_px3_handoff(state: dict[str, Any]) -> str:
 
 def render_handoff(state: dict[str, Any]) -> str:
     """Render the complete public-safe I2 planning handoff."""
+
+    if state.get("phase_id") == A3:
+        return daily_handoff(state)
 
     if state.get("phase_id") == SOURCE_FIXES:
         links = "\n".join(f"- {_link_for_handoff(link)}" for link in state["durable_links"])
