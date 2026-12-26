@@ -78,11 +78,40 @@ class ChannelError(Exception):
         self.delay = delay
 
 
+def checked_proxy(endpoint):
+    """Use the recorded Windows loopback route only while it is still selected.
+
+    Do not inherit environment proxies, netrc, trust stores or redirects. Never
+    quietly fall back to direct or to a new system proxy on a configuration change.
+    """
+    if endpoint is None:
+        return None
+    if (not isinstance(endpoint, str) or
+            not re.fullmatch(r"http://127[.]0[.]0[.]1:[1-9][0-9]{0,4}", endpoint)
+            or int(endpoint.rsplit(":", 1)[-1]) > 65535):
+        raise ChannelError("provider_identity")
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            if (winreg.QueryValueEx(key, "ProxyEnable")[0] != 1 or
+                    winreg.QueryValueEx(key, "ProxyServer")[0] != endpoint.removeprefix("http://")):
+                raise ChannelError("provider_identity")
+            try:
+                if winreg.QueryValueEx(key, "AutoConfigURL")[0]:
+                    raise ChannelError("provider_identity")
+            except FileNotFoundError:
+                pass
+    except (ImportError, OSError):
+        raise ChannelError("provider_identity") from None
+    return endpoint
+
+
 class Gallery:
     """Use the installed 1.32.1 work extractor's authenticated detail method.
 
     No default config, image URL request, browser cookies, fallback, redirects,
-    third-party proxy, web search, download or retry. One persistent login.
+    unregistered proxy, web search, download or retry. One persistent login.
     """
     origin = "gallery-dl"
 
@@ -112,9 +141,13 @@ class Gallery:
             roots = [gallery] if top == "gallery_dl" else [packages / t for t in ("requests", "urllib3", "idna", "certifi", "charset_normalizer")]
             if not any(p.is_relative_to(root) for root in roots):
                 raise ChannelError("provider_import")
+        self.proxy = checked_proxy(policy.get("system_proxy"))
+        self.allowed = None
         self.session = requests.Session()
         self.session.trust_env = False
         self.session.proxies.clear()
+        if self.proxy:
+            self.session.proxies["https"] = self.proxy
         self.extractor = PixivWorkExtractor
         self.login_cache = None
         self.refresh = read_refresh()
@@ -146,13 +179,21 @@ class Gallery:
         wait = self.last + 2.05 - time.monotonic()
         if wait > 0:
             time.sleep(wait)
+        checked_proxy(self.proxy)
+        if self.allowed is not None and not self.allowed():
+            raise ChannelError("paused", 60)
         self.last = time.monotonic()
         event = {"kind": kind, "utc": time.time(), "status": None}
         self.calls.append(event)
         if auth:
             self.session.headers.pop("Authorization", None)
-        response = self.session.request(method, url, params=kwargs.get("params"), data=kwargs.get("data"),
-            headers=kwargs.get("headers"), allow_redirects=False, timeout=(6, 18), verify=True)
+        from requests import RequestException
+        try:
+            response = self.session.request(method, url, params=kwargs.get("params"), data=kwargs.get("data"),
+                headers=kwargs.get("headers"), allow_redirects=False, timeout=(6, 18), verify=True)
+        except RequestException as exc:
+            event["error"] = type(exc).__name__
+            raise ChannelError("transport", 180) from None
         event["status"] = code = response.status_code
         if code == 429 or (code >= 400 and "rate limit" in response.text.lower()):
             retry = response.headers.get("Retry-After", "300")
@@ -176,7 +217,14 @@ class Gallery:
                                else "provider_response", 300)
         return response
 
-    def fetch(self, work):
+    def fetch(self, work, *, allowed=None):
+        self.allowed = allowed
+        try:
+            return self._fetch(work)
+        finally:
+            self.allowed = None
+
+    def _fetch(self, work):
         if not re.fullmatch(r"[1-9][0-9]{6,11}", work):
             raise ChannelError("work_not_authorized")
         self.calls = []

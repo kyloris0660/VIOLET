@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from ..models import SourceMetadataRecord
 from .daily import advance, change, current, digest, now, prior_for_version, row, sql, pack
-from .daily_gallery import ChannelError
+from .daily_gallery import ChannelError, Gallery
 from .daily_projection import clean_page, conflicts, publish
 from . import pixiv_metadata_ingestion_service as px
 from .pixiv_product_media_binding import verified_local_binding_provenance
@@ -137,8 +137,16 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
         w=work, n=count+1, a=pack(audit))
     db.commit()
     state, delay, pages = "transport", 180, None
+    def allowed_now():
+        try:
+            return is_active()
+        finally:
+            # No database transaction spans an HTTP request or the rate wait.
+            db.rollback()
+
     try:
-        output = channel.fetch(work)
+        output = (channel.fetch(work, allowed=allowed_now) if isinstance(channel, Gallery)
+                  else channel.fetch(work))
         normalized = px.normalize_gallery_dl_records(output, work)
         pages = {str(p["page_index"]): clean_page(p) for p in normalized}
         state = "ready" if pages else "provider_response"

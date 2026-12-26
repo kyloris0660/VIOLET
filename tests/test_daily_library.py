@@ -79,6 +79,33 @@ def test_no_external_provider_without_owner_attestation():
         provider.Gallery({"owner_existing_token":True,"rotation":True})
 
 
+@pytest.mark.parametrize("bad", [
+    "https://127.0.0.1:443", "http://127.0.0.1:99999", "http://127.0.0.1:7897/",
+    "http://127.0.0.1:7897@other.invalid", "http://localhost:7897", "", False])
+def test_unregistered_provider_routes_fail_closed(bad):
+    with pytest.raises(provider.ChannelError, match="provider_identity"):
+        provider.checked_proxy(bad)
+
+
+def test_pinned_route_refuses_system_drift_and_rechecks_pause(monkeypatch):
+    import sys
+    from contextlib import nullcontext
+    system = {"ProxyEnable": 1, "ProxyServer": "127.0.0.1:7897", "AutoConfigURL": ""}
+    reg = SimpleNamespace(HKEY_CURRENT_USER=0, OpenKey=lambda *_: nullcontext(),
+                          QueryValueEx=lambda _, k: (system[k], 0))
+    monkeypatch.setitem(sys.modules, "winreg", reg)
+    route = provider.checked_proxy("http://127.0.0.1:7897")
+    channel = object.__new__(provider.Gallery)
+    channel.proxy, channel.calls, channel.last = route, [], 0
+    channel.allowed = lambda: False
+    with pytest.raises(provider.ChannelError, match="paused"):
+        channel._request("https://oauth.secure.pixiv.net/auth/token", method="POST")
+    assert not channel.calls
+    system["ProxyServer"] = "127.0.0.1:5678"
+    with pytest.raises(provider.ChannelError, match="provider_identity"):
+        provider.checked_proxy(route)
+
+
 def test_first_batch_pins_both_revision_and_length(monkeypatch):
     versions = [{"path_hash":"a"*64,"size_bytes":11,"mtime_ns":t} for t in (32,33)]
     monkeypatch.setattr(worker.sync.core,"manual_sync_execute_max_files_cap",lambda:20)
