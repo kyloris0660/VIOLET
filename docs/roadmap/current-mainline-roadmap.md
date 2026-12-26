@@ -1,10 +1,10 @@
 # Current Mainline Roadmap
 
-<!-- CURRENT_PHASE: PRODUCTION-IMPORT-RECOVERY -->
+<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->
 
-当前路线为生产导入可靠性修复与实际恢复，依据28号任务执行。PR #151 已接受并合并；A1报告与契约为历史工程证据。
-三个连续步骤和授权见 `docs/plans/production-import-recovery.md`。当前状态只以 `docs/state/current-phase.json` 为准。
-负责人复审与合并、候选部署和长期启动入口分别核实；执行代理不合并、不推 main、不追加 reviewer。不启动 Pixiv A2/A3。
+PR #152 已合并。当前只从其主线提取 Pixiv 作品识别与来源分组修复。
+PR #153 保留对照，冻结在线替换。合并独立修复不代表部署、生产验收或启动 A3。
+下一目标为图库增量导入与日常检索，执行范围由项目所有者另行确定。
 
 ## 历史 PX3 基线记录
 
