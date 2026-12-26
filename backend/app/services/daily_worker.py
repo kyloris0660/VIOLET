@@ -286,6 +286,13 @@ def warning(exc):
     return code
 
 
+def pause_provider(db, reason):
+    sql(db,"""UPDATE violet_daily_control SET options=options||CAST(:options AS jsonb),
+        generation=generation+1 WHERE id=1 AND options->>'online'='true'""",
+        options=pack({"online":False,"provider_stop":reason}))
+    progress(db,error=reason,error_lane="source")
+
+
 class Consumer:
     def __init__(self):
         self.stop = threading.Event()
@@ -463,7 +470,12 @@ class Consumer:
         else:
             permit = c["options"].get("online") and b.get("provider") and not testing()
             if self.channel is None and permit:
-                self.channel=Gallery(b["provider"])
+                try:
+                    self.channel=Gallery(b["provider"])
+                except (ChannelError,RuntimeError,OSError,ImportError) as exc:
+                    # This only disables external requests, not cache hits or local work.
+                    pause_provider(db,warning(exc))
+                    return False
             if self.channel is None and testing() and b.get("fixtures"):
                 self.channel=Replay(b["fixtures"])
             channel = self.channel if (permit or testing()) else None
@@ -473,9 +485,7 @@ class Consumer:
             elif state=="ready":
                 self.transient=0
             if state in BAD or self.transient>=3:
-                sql(db,"""UPDATE violet_daily_control SET options=options||'{"online":false}'::jsonb,
-                    generation=generation+1 WHERE id=1""")
-                progress(db,error=state,error_lane="source")
+                pause_provider(db,state)
                 if self.channel:
                     self.channel.close()
                     self.channel = None

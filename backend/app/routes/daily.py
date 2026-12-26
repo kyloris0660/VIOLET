@@ -45,6 +45,12 @@ def view(db,c):
         count(*) FILTER(WHERE i.state='downstream') processing,
         count(*) FILTER(WHERE i.stages->>'local'='non_target') skipped,
         min(i.first_seen) FILTER(WHERE i.state<>'complete') oldest,
+        count(*) FILTER(WHERE i.first_seen>now()-interval '24 hours') today_seen,
+        count(*) FILTER(WHERE (i.facts->>'visible_at')::timestamptz>now()-interval '24 hours') today_imported,
+        count(*) FILTER(WHERE (i.facts->>'complete_at')::timestamptz>now()-interval '5 minutes'
+            AND state='complete') recent_done,
+        min((i.facts->>'complete_at')::timestamptz) FILTER(WHERE
+            (i.facts->>'complete_at')::timestamptz>now()-interval '5 minutes' AND state='complete') done_since,
         max(i.media_id) FILTER(WHERE i.stages->>'import'='new') newest,
         count(*) FILTER(WHERE (i.facts->>'visible_at')::timestamptz>now()-interval '5 minutes') last_five,
         min((i.facts->>'visible_at')::timestamptz) FILTER(WHERE
@@ -57,9 +63,15 @@ def view(db,c):
         elapsed=(now()-totals["since"]).total_seconds()
         if elapsed>15:
             eta=round(totals["queued"]*elapsed/count)
-    return {"installed":True,"totals":dict(totals),"enabled":c["enabled"],"paused":c["paused"],
+    finish=None
+    if (not totals["attention"] and not totals["translating"] and totals["recent_done"]>=10
+            and not c["paused"] and c["enabled"] and c["options"].get("released")):
+        elapsed=(now()-totals["done_since"]).total_seconds()
+        if elapsed>15:
+            finish=max(eta or 0,round((totals["total"]-totals["complete"])*elapsed/totals["recent_done"]))
+    return {"installed":True,"finish":finish,"totals":dict(totals),"enabled":c["enabled"],"paused":c["paused"],
         "generation":c["generation"],"root":root.id if root else None,"active":root and root.is_active,
-        "release":c["release"][:12],"progress":c["progress"],"runtime":worker.BOOT["consumer"],
+        "release":c["release"][:12],"provider_stop":c["options"].get("provider_stop"),"progress":c["progress"],"runtime":worker.BOOT["consumer"],
         "eta":eta,"lanes":{k:bool(c["options"].get(k)) for k in
           ("released","import","local","online","source","paid","scan_only")}}
 
@@ -84,7 +96,11 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
                 result["budget"].update(**balance,verified=True)
             except (BillingBlocked,ValueError,OSError):
                 pass
-        result["terms"]=sql(db,"SELECT count(*) FROM violet_daily_term WHERE status<>'ready'").scalar()
+        result["terms"]=sql(db,"""SELECT count(DISTINCT k) FROM violet_daily_item i
+            CROSS JOIN LATERAL jsonb_array_elements_text(
+              coalesce(i.facts->'local_terms_pending','[]'::jsonb)||coalesce(i.facts->'source_terms_pending','[]'::jsonb)) k
+            JOIN violet_daily_term t ON t.cache_key=k.value AND t.status<>'ready'
+            WHERE i.scope=:s AND i.live""",s=c["scope"]).scalar()
     return result
 
 

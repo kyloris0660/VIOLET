@@ -30,6 +30,7 @@
         waiting:'等待新图', complete:'处理完成', scan:'正在检查目录', import:'正在入库', source:'正在核实来源',
         local:'正在离线处理', disabled:'自动同步已关闭', root_changed:'目录身份变更', scope_changed:'授权范围已变化',
         sync_busy:'已有任务运行中', space_reserve:'磁盘余量不足', binding_mismatch:'部署信息不一致',
+        credential_unavailable:'来源凭据暂不可用', provider_identity:'来源组件待核对', unexpected_route:'来源接口已变化',
         temporary:'稍后重试', terminal:'已终止', ignored:'已忽略', deferred_diagnosis:'等待诊断',
         read_timeout:'读取超时', content_changed_after_plan:'文件已变化', corrupted_image:'图片损坏',
         model_changed:'模型已变化', writer_busy:'已有同步进程', activation_mismatch:'等待核准版本',
@@ -213,8 +214,10 @@
         one('#v-progress').max=t.total||1;
         one('#v-progress').value=done;
         say('#v-eta','入库与去重 '+amount(done)+' / '+amount(t.total)+' 个来源版本　·　'+amount(t.queued)+' 待入库');
-        say('#v-latest',t.queued ? (x.eta===null?'积累样本后估算耗时':'预计还需约 '+Math.ceil(x.eta/60)+' 分钟') :
-            (t.processing?'还有 '+t.processing+' 项下游任务':'所有适用步骤完成 '+t.complete+' 项'));
+        const imp=!t.queued?'本批无待入库':x.eta===null?'入库耗时待估算':'入库还需约 '+Math.ceil(x.eta/60)+' 分钟';
+        const finish=t.complete===t.total?'适用步骤已完成':x.finish!=null?'全部还需约 '+Math.ceil(x.finish/60)+' 分钟':
+            '全部耗时未定'+(t.translating?'，有待补词项':t.attention?'，有待处理项':'，正在积累样本');
+        say('#v-latest',imp+'　·　'+finish+'　·　已完成 '+amount(t.complete)+' 项');
         one('#v-actions').hidden=false;
         const btn=one('#v-actions button'); btn.dataset.action=!x.enabled?'enable':x.paused?'resume':'pause';
         btn.textContent=enableLabels[btn.dataset.action];
@@ -224,7 +227,7 @@
         const facts=(node,pairs)=>node.replaceChildren(...pairs.flatMap(([k,v])=>[el('dt',k),el('dd',v)]));
         facts(one('#v-settings'),[
             ['自动运行',x.enabled?(x.paused?'暂停':o.released?'已启用':'小批核验'):'已关闭'],
-            ['CLIP / WD',o.local?'本机离线':'暂停'],['Pixiv 元数据',o.online?'已启用':o.source?'仅缓存':'已暂停'],
+            ['CLIP / WD',o.local?'本机离线':'暂停'],['Pixiv 元数据',o.online?'已启用':o.source?'仅缓存'+(x.provider_stop?' · '+label(x.provider_stop):''):'已暂停'],
             ['OpenAI 文本',o.paid && x.budget.verified?'按需':'等待对账'],['待补词与判定',amount(x.terms)]]);
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);
         const bill=el('dl');
@@ -233,7 +236,7 @@
         one('#v-budget').replaceChildren(bill);
         facts(one('#v-diagnostics'),[['部署',x.release],['云端占位',amount(x.progress.scan?.cloud)],['已去重',amount(t.duplicates)],
             ['非目标',amount(t.skipped)],['最早待办',ago(t.oldest)],['最近错误',x.progress.error||'无'],
-            ['模型候选','Luna / Sol / Astra']]);
+            ['近 24 小时净积压',amount(t.today_seen-t.today_imported)+' 项'],['模型候选','Luna / Sol / Astra']]);
         if (x.progress.error) statusMessage('最近一次异常 · '+label(x.progress.error)+'。未受影响的部分仍可继续。');
     }
     async function list() {
