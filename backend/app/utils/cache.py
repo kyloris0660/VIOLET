@@ -10,6 +10,11 @@ from sqlalchemy import text
 from ..redis_client import redis_cache
 from ..utils.logger import logger
 
+# Every response that reads the source projection shares its committed epoch.
+SOURCE_PROJECTION_CACHE_PREFIXES = frozenset({
+    'search', 'media_list', 'media_detail', 'danbooru', 'album_contents',
+})
+
 def cache_response(expire: int = 3600, key_prefix: str = "cache"):
     """
     FastAPI route decorator to cache JSON responses in Redis.
@@ -29,7 +34,7 @@ def cache_response(expire: int = 3600, key_prefix: str = "cache"):
             
             # Generate cache key based on URL and query params
             url = str(request.url)
-            if key_prefix == 'search':
+            if key_prefix in SOURCE_PROJECTION_CACHE_PREFIXES:
                 db = kwargs.get('db')
                 if db is None:
                     return await func(*args, **kwargs)
@@ -86,11 +91,11 @@ def invalidate_tag_cache():
 
 def invalidate_source_concept_search_cache():
     """Invalidate search responses that depend on SourceConcept rows."""
-    invalidate_cache("search", "media_list", "media_detail", "danbooru")
+    invalidate_cache(*sorted(SOURCE_PROJECTION_CACHE_PREFIXES))
 
 def invalidate_source_metadata_search_cache():
     """Invalidate search responses that depend on committed source metadata."""
-    invalidate_cache("search", "media_list", "media_detail", "danbooru")
+    invalidate_cache(*sorted(SOURCE_PROJECTION_CACHE_PREFIXES))
 
 
 def invalidate_album_cache():

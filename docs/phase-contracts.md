@@ -64,9 +64,19 @@ outside the automated contract.
 
 ## Current Phase Boundary
 
-<!-- CURRENT_PHASE: PRODUCTION-IMPORT-RECOVERY -->
+<!-- CURRENT_PHASE: PRODUCTION-PIXIV-A2 -->
 
-当前修复契约为 `production_import_recovery_v1`，入口为
+当前总体契约为 `production_pixiv_a2_v1`。现场依次运行 `scripts/check_production_pixiv_a2.py`、指定 `--a2-evidence` 的统一检查器和文档检查。三者均须能读取真实凭据、备份和实时生产，公开结果保持原 16 个字段。
+
+2026-12-10 轮次修复相册排序、登记原字节及 #120 幂等事务。登记基于已审交付 1041673，当前执行授权和时限由 `docs/state/current-phase.json` 锁定。原 T0、历史测试与费用账本保留生产者身份。现有发布契约、资格规则和冻结质量预期继续有效。
+
+R2.1 的 P1 以 T4、三组正式测试、完整原答、13 门和独立旧版恢复演练为前提。现场通过后才可形成时点交接。退役后不宣称当前可复验。原合同的 pending 和 safe_to_merge=false 不授予合并权。所有者另行授予的 M1 只适用于 #153 最终远端提交的独立复核和一次 GitHub 合并，不代表人工体验确认或新阶段授权。
+
+下列其他契约和旧阶段说明仅定义其阶段门禁与历史证据，不能覆盖当前轮次授权。机器当前状态仅以 `docs/state/current-phase.json` 为准。
+
+### 上一已接受阶段：PR #152 / 导入恢复
+
+上一修复契约为 `production_import_recovery_v1`，入口为
 `scripts/check_production_import_recovery.py`，统一检查器使用
 `--import-recovery-evidence`。它核对同候选 focused/PostgreSQL 原始测试结果、
 逐项恢复附件、日常启动锚点和重启身份、有界面 Edge 与原五样本/51绑定。
@@ -79,7 +89,7 @@ outside the automated contract.
 恢复、原库 API 与启动器证据；公开摘要为脱敏投影。项目负责人复审与合并
 权限始终独立，不能使用旧副本契约替代原库验收。
 
-当前阶段为 **PRODUCTION-PIXIV-A1**：执行代理依据项目所有者授权完成生产 Pixiv
+以下为 **PRODUCTION-PIXIV-A1 历史阶段契约**：执行代理依据项目所有者授权完成生产 Pixiv
 接入与原库验收；PR #150 已合并。历史 PX 的限制和证据仅描述其原阶段。
 A1 方案见 `docs/plans/production-pixiv-a1.md`；项目负责人复审尚未完成。
 本阶段不执行 A2/A3，不授权 merge、main push 或额外 reviewer。
@@ -654,6 +664,53 @@ independent evidence. Its terminal status is
 
 ## Route Gate
 
+`violet.production-pixiv-a2.post-full-fix.v1` registers the bounded launcher
+runtime metadata, live source revision, complete owned business projection and
+concept-chip evidence corrections after the owner-authorized current full non-E2E
+run on d26bd0c. The full run retains its actual source HEAD and raw outcomes.
+The executable verifier separately binds every registered runtime/test/config
+blob to the new candidate and requires its current focused, PostgreSQL/API and
+88 historical-node verification. Unregistered source changes, changed blobs,
+unfinished commands and new failures reject this route. This is affected
+verification under the owner's 2026-09-29 section 2.2 instruction, with zero
+additional full runs; it is not documentation-only carry-forward or full-suite
+coverage of the new candidate. Current semantic, copy and production contracts
+still require the new candidate. Lead and Owner acceptance remain separate.
+The current exact registered set is enumerated by
+`docs/state/production-pixiv-a2-post-full-fix.json` (35 files at B15 5c40475).
+It includes the final projection collector,
+Git-protected approved business fingerprints, and real PostgreSQL drift and
+revision-trigger regressions. Updated source records cannot
+contribute retained stale binding rows to valid support; raw physical binding
+diagnostics remain available. All owned product rows and seven core tables are
+reconstructed in one actual snapshot and compared with independent protected
+approval. Browser chips bind their DOM concept IDs and visible name to the raw
+detail API, current media support, actual query and complete result pagination.
+The former seven-file, nine-file, eleven-file, thirteen-file and sixteen-file registries are historical and do not
+authorize this extended delta. Current historical verification requires the exact
+88 original unique nodes, approved Python/cwd, ordered argv and matching JUnit.
+The original 6110 typed debit records are immutable except one-way trust
+revocation and independently sealed legacy backfills. Actual charges exceeding
+a reservation or task cap remain failed business-invalid paid evidence, including
+repeated settlement and native envelope/legacy cache checks.
+
+`violet.production-pixiv-a2.source-replay-carry-forward.v1` preserves the actual
+B3 cache command and its source HEAD. It permits reuse only after exact Git
+proof that all backend and source entry blobs are unchanged except the exact
+whole-module hash-pinned literal query and release-gate corrections registered
+in `RELEASE_GATE_SOURCE_DELTAS`. These include original paid-call admission,
+immutable budget fields and historical lifetimes, complete role-cache publication,
+actual reservation/cap overruns, trusted Git transport and canonical launcher
+root verification. Current whole native role-source readmission is mandatory;
+the historical B3 success cannot bypass a current refusal.
+The bounded delta contains only these registered corrections and evidence gates,
+the approved semantic identity and
+budget ledger are unchanged, and the actual cache command finished successfully
+without provider dispatch. A separately derived input manifest records this
+provenance; the current product loader must still perform full native source
+readmission, current graph construction and actual copy/production operations.
+It does not relabel the original invocation or claim current full-suite coverage.
+
 `route_audit_contract_v1` is mandatory for route-decision phases. A route cannot
 be approved while an upstream pipeline contract is failed, deterministic-only,
 or incomplete. For SCV2-A1R summaries, it also enforces the explicit A1R status
@@ -676,3 +733,13 @@ PR #149 merge authority is consumed. Original read-only database backup and inde
 The next original-database operation requires separate owner approval and fresh actual-target selection, product and binding fingerprints. Copy acceptance never authorizes original apply. The provider-smoke template is non-executable until its work bound is actually enforced. Deferred gates: `SCV2_PX3_METADATA_REFRESH_BINDING_GATE` before metadata refresh/ongoing original use; `SCV2_PX3_POLICY_VERSION_CAPTURE_GATE` before the next PX2 policy version change. Existing multiworker and workspace debt remains open.
 
 Final restored-copy checkpoint: 852 canonical focused tests passed on implementation HEAD `306cc811fb0b49a5450ffb419edf115562045515`; independent synthetic and private PostgreSQL contracts passed. The full non-E2E suite ran once (4384 passed, 22 skipped, 11 raw failures); seven environment failures and three documentation assertions were closed by targeted validation, while missing original AI execution evidence reproduced on exact base. See [controlled-canary evidence and boundaries](development/scv2-px3-controlled-canary.md) for detail. The one-time PR #150 merge permission expires automatically when that PR is merged; original writes and normal startup remain unauthorized.
+
+Current B15 also checks exact original paid correction priors before planning,
+and always derives cached role verdict/candidates from the validated original
+answer. Legacy ambiguity, foreign input, invalid debit and missing original
+answers cannot become a paid plan. This does not admit the 9543 real upstream
+role-source gaps or grant out-of-scope role repair authority.
+
+历史116线程原评论曾逐项对账。第115条所称8be62df2不是当时实际PR HEAD；880dd80与B15的merge-base为B15，原始Git对象及未改原生续接门禁通过，在当时交付未复现。原意见保留、未resolve，不虚构新增pytest或生产验收。历史final3要求37项；当时final5要求全新解压及38项标准库离线重算，仅当时外部收据确认实测；不覆盖2026-10-11标准压缩/一次流式核验边界。
+
+历史116线程原评论曾对账。第116所称7cd58a0e不是当时实际PR HEAD，dca84bb仍以B15为祖先，原生门禁当时通过；原意见及发布首拒保留，不虚构新pytest或生产验收。该历史检查点仅文档变化，依据当时登记续接契约和冻结HEAD；历史38项单包只按其外部收据引用，不能标为本轮新候选验收。
