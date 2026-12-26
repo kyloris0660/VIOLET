@@ -33,8 +33,11 @@ def dictionary(db, words):
     if names:
         for item in db.query(TagTranslation).filter(
                 TagTranslation.language == "zh-CN", TagTranslation.canonical_name.in_(names)):
-            if item.status == "rejected" or not _translation_alias_trusted_for_search(item):
+            if item.status == "rejected":
                 blocked.add(item.canonical_name)
+            elif not _translation_alias_trusted_for_search(item):
+                # A pending alias must not revoke the original concept or a trusted dictionary.
+                continue
             elif item.display_name and not is_display_alias_manually_revoked(item.display_name):
                 found[item.canonical_name] = (item.display_name, item.source)
     return {k: v for k, v in found.items() if k not in blocked}, blocked
@@ -140,6 +143,27 @@ def localize(db, v):
     return stage
 
 
+def inherit_tag_ownership(db, v):
+    """Carry only still-owned WD rows across same-content source revisions."""
+    if v["facts"].get("own_tags"):
+        return
+    owner = row(db, """SELECT live,facts FROM violet_daily_item
+        WHERE scope=:s AND media_id=:m AND content_hash=:hash
+          AND (live OR state='superseded') AND facts ? 'own_tags' AND facts->>'wd'=:wd
+          AND facts->>'wd_done'='true'
+        ORDER BY live DESC,updated DESC,version LIMIT 1""",
+        s=v["scope"], m=v["media_id"], hash=v["content_hash"], wd=WD)
+    if not owner or owner["live"]:
+        return
+    # Never re-claim deleted, edited, locked or human-confirmed rows.
+    stamps = dict(sql(db, """SELECT tag_id,updated_at FROM blombooru_media_tags
+        WHERE media_id=:m AND source='ai_wd' AND NOT is_locked""", m=v["media_id"]).all())
+    links = [link for link in owner["facts"]["own_tags"]
+             if stamps.get(link["tag"]) and stamps[link["tag"]].isoformat() == link["stamp"]]
+    if links:
+        change(db, v["version"], facts={"own_tags":links, "wd":WD, "wd_done":True})
+
+
 def process(db, version, active):
     """Classify first. A suggestion is never confirmation of an identity or a search hit."""
     v = current(db, version)
@@ -167,6 +191,7 @@ def process(db, version, active):
         "classifier": media.content_class_model, "class_source": media.content_class_source,
         "clip": CLIP if not reuse_class else v["facts"].get("clip"), "eligibility": reason})
     db.commit()
+    inherit_tag_ownership(db, v)
     if eligibility == "non_target":
         class_dependents(db,media.id,suppress=True)
         source.ai_tagging_status = "ai_tagging_skipped_non_target"
@@ -218,7 +243,7 @@ def process(db, version, active):
     return "ready"
 
 
-def active_terms(db, scope, *, ready=False):
+def active_terms(db, scope, *, ready=False, routes=("word","name")):
     # The two references are durable work lists, not all labels in the database.
     query = """WITH needed AS (
       SELECT DISTINCT jsonb_array_elements_text(coalesce(facts->'source_terms_pending','[]'::jsonb) ||
@@ -227,8 +252,15 @@ def active_terms(db, scope, *, ready=False):
             (stages->>'source'='ready' OR stages->>'local'='ready'))
       SELECT t.* FROM needed n JOIN violet_daily_term t ON t.cache_key=n.k
       WHERE t.available<=now() AND t.status=ANY(:states)
+        AND (:resolved OR (
+            (CASE WHEN t.status='upgrade' THEN 'dispute' ELSE t.kind END)=ANY(:routes)
+            AND ((t.kind <> 'relation' AND t.status <> 'upgrade') OR (
+                nullif(btrim(t.provenance#>>'{context,other}'),'') IS NOT NULL
+                AND nullif(btrim(t.provenance#>>'{context,context}'),'') IS NOT NULL))))
       ORDER BY t.updated,t.cache_key LIMIT 256"""
-    return sql(db,query,s=scope,states=(["ready"] if ready else ["awaiting_budget","upgrade"])).mappings().all()
+    # Apply consumer eligibility BEFORE the page limit. Incomplete pairs remain pending.
+    return sql(db,query,s=scope,resolved=ready,routes=list(routes),
+               states=(["ready"] if ready else ["awaiting_budget","upgrade"])).mappings().all()
 
 
 def recheck_terms(db,scope):
@@ -265,7 +297,7 @@ def consume_missing(db,binding,active):
         return False
     words=[]
     kind=None
-    for t in active_terms(db,binding["scope"]):
+    for t in active_terms(db,binding["scope"],routes=binding["book"].get("verified_routes",{})):
         k=t["kind"] if t["status"]!="upgrade" else "dispute"
         if k not in binding["book"].get("verified_routes",{}) or kind not in (None,k):
             continue

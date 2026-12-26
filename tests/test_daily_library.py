@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.services import daily, daily_budget as money, daily_gallery as provider
-from backend.app.services import daily_projection as graph, daily_worker as worker
+from backend.app.services import daily_projection as graph, daily_worker as worker, daily_local as local
 from backend.app.utils import daily_io
 
 
@@ -177,6 +177,61 @@ def test_no_completion_credit_for_refusal_truncation_or_untranslated():
                output=[dict(type="message",content=[{"type":"refusal"}])])):
         with pytest.raises(money.BillingBlocked):
             money.parse_output(data,1)
+
+
+@pytest.mark.parametrize("status,review,blocked,alias", [
+    ("rejected", True, True, False), ("translated", True, False, False),
+    ("translated", False, False, False), ("reviewed", False, False, True),
+])
+def test_pending_translation_does_not_revoke_context(monkeypatch, status, review, blocked, alias):
+    tr = SimpleNamespace(canonical_name="fixture_alice", category="character", source="llm",
+                         display_name="样例角色", status=status, needs_review=review)
+    db = SimpleNamespace(query=lambda _: SimpleNamespace(filter=lambda *args: [tr]))
+    monkeypatch.setattr(local, "_load_static_dict", lambda: {})
+    missing = []
+    monkeypatch.setattr(local, "queue_terms", lambda db, entries: missing.extend(entries) or {})
+    prior = {"fixture_alice": {(8, "character", "fixture_sky")}}
+    monkeypatch.setattr(graph, "existing_neighbours", lambda db, page: prior)
+    labels, decisions, _ = local.lookup(db, ["fixture_alice"], neighbours=prior)
+    assert bool(labels) == alias
+    assert bool(decisions) == blocked
+    assert any(row[0]=="name" for row in missing) == (not blocked and not alias)
+    page = dict(work_id="970012333", page_index=0, tags=["fixture_sky","fixture_alice"])
+    results, _ = graph.projection(db, page, "r1", labels, decisions)
+    assert any(node=="established:8" for node, _, _ in results) == (not blocked)
+
+
+def test_wd_inheritance_never_recaptures_other_modifications(monkeypatch):
+    stamp = datetime(2026,12,15,tzinfo=timezone.utc)
+    owner = {"live":False,"facts":{"own_tags":[{"tag":i,"stamp":stamp.isoformat()} for i in (1,2,3)]}}
+    received = []
+    monkeypatch.setattr(local, "row", lambda *args,**kwargs:owner)
+    monkeypatch.setattr(local, "sql", lambda *args,**kwargs:SimpleNamespace(
+        all=lambda:[(2,stamp),(3,stamp+timedelta(seconds=1))]))
+    monkeypatch.setattr(local, "change", lambda *args,facts: received.append(facts))
+    v = dict(media_id=42, scope="test", content_hash="abc", facts={}, version="later")
+    local.inherit_tag_ownership(None,v)
+    assert received[0]["own_tags"] == [owner["facts"]["own_tags"][1]]
+    owner["live"]=True
+    local.inherit_tag_ownership(None,v)
+    assert len(received)==1
+
+
+def test_pending_tasks_are_filtered_by_consumer_before_pagination(monkeypatch):
+    reads = []
+    def execute(db, query, **params):
+        reads.append((query,params))
+        return SimpleNamespace(mappings=lambda:SimpleNamespace(all=lambda:[]))
+    monkeypatch.setattr(local, "sql", execute)
+    local.active_terms(None, "test")
+    local.active_terms(None, "test", routes={"relation":"test"})
+    local.active_terms(None, "test", ready=True)
+    for query, _ in reads:
+        assert query.index("ANY(:routes)") < query.index("LIMIT 256")
+        assert query.index("{context,other}") < query.index("LIMIT 256")
+    assert reads[0][1]["routes"] == ["word","name"]
+    assert reads[1][1]["routes"] == ["relation"]
+    assert reads[2][1]["resolved"] and reads[2][1]["states"] == ["ready"]
 
 
 def test_only_additive_install():

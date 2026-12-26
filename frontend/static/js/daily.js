@@ -172,7 +172,7 @@
     };
     if (proof) detail();
     if (!center && !one('[data-daily-brief]')) return;
-    const filterNames=['all','new','duplicate','source','pending','translation','attention'];
+    const filterNames=['all','new','duplicate','source','searchable','pending','translation','attention'];
     const requested=new URLSearchParams(location.search).get('kind');
     let kind=filterNames.includes(requested)?requested:'all';
     let start=0, generation=0, latest=null, busy=false, activeRequest=0, lastList='';
@@ -202,7 +202,7 @@
         say('#v-state',message);
         say('#v-time','上次扫描 '+ago(x.progress.scan_at)+'　·　上次处理 '+ago(x.progress.success));
         const metrics=[['已发现',t.total,'all'],['新入库',t.added,'new'],['补来源',t.sources,'source'],
-            ['可检索',t.searchable,'all'],['待补词',t.translating,'translation'],['需处理',t.attention,'attention']];
+            ['可检索',t.searchable,'searchable'],['待补词',t.translating,'translation'],['需处理',t.attention,'attention']];
         const panel=one('#v-metrics');
         if (!panel.children.length) {
             for (const [name,,target] of metrics) {

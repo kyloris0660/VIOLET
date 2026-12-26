@@ -16,7 +16,9 @@ ATTENTION = ("retry","blocked","transport","rate_limited","authentication","awai
 PREDICATES = {
     "all":"true", "new":"i.stages->>'import'='new'", "duplicate":"i.stages->>'import'='duplicate'",
     "source":"i.stages->>'source'='ready'", "ready":"i.state='complete'",
-    "pending":"i.state NOT IN ('complete','attention','deferred')",
+    "searchable":"""i.media_id IS NOT NULL AND (i.stages->>'source'='ready' OR
+        (coalesce((i.facts->>'tags')::int,0)>0 AND i.stages->>'local'='ready'))""",
+    "pending":"i.state IN ('queued','importing','downstream','retry')",
     "translation":"i.state='awaiting_terms'",
     "attention":"""(i.state IN ('attention','deferred','retry') OR i.stages->>'local'=ANY(:bad)
             OR i.stages->>'source'=ANY(:bad))""",
@@ -36,8 +38,7 @@ def view(db,c):
     totals = row(db,"""SELECT count(*) total, count(*) FILTER(WHERE i.stages->>'import'='new') added,
         count(*) FILTER(WHERE i.stages->>'import'='duplicate') duplicates,
         count(*) FILTER(WHERE i.stages->>'source'='ready') sources,
-        count(*) FILTER(WHERE i.media_id IS NOT NULL AND (i.stages->>'source'='ready' OR
-            (coalesce((i.facts->>'tags')::int,0)>0 AND i.stages->>'local'='ready'))) searchable,
+        count(*) FILTER(WHERE """+PREDICATES["searchable"]+""") searchable,
         count(*) FILTER(WHERE i.state='complete') complete,
         count(*) FILTER(WHERE i.state='awaiting_terms') translating,
         count(*) FILTER(WHERE i.state IN ('queued','importing','retry')) queued,
