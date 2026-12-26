@@ -90,13 +90,16 @@ async def _cancel_background_tasks(app: FastAPI, timeout_seconds: float = 5.0) -
 async def lifespan(app: FastAPI):
     """Application lifespan handler (startup and shutdown)"""
     # Startup
+    from .services import daily_worker
+    daily_consumer = None
     if settings.DEBUG:
         logger.warning("DEBUG MODE ENABLED - DO NOT USE IN PRODUCTION")
     if not settings.IS_FIRST_RUN:
         try:
             safe_startup = _production_launcher_safe_startup()
-            if safe_startup:
+            if safe_startup or daily_worker.testing():
                 init_engine()
+                daily_consumer = daily_worker.start()
                 logger.info(
                     "V.I.O.L.E.T. production launcher safe startup enabled: "
                     "schema create/migrate, startup cleanup, stale job recovery, "
@@ -170,6 +173,8 @@ async def lifespan(app: FastAPI):
     yield
 
     # Shutdown
+    if daily_consumer:
+        await asyncio.to_thread(daily_worker.shutdown, daily_consumer)
     try:
         await _cancel_background_tasks(app)
     except Exception as e:
@@ -239,7 +244,10 @@ def _is_authenticated_admin(request) -> bool:
 
 templates.env.globals['is_admin'] = _is_authenticated_admin
 
+from .routes import daily
+
 app.include_router(admin.router)
+app.include_router(daily.router)
 app.include_router(media.router)
 app.include_router(tags.router)
 app.include_router(search.router)
@@ -273,6 +281,14 @@ async def index(request: Request):
         "sidebar_filter_mode": settings.SIDEBAR_FILTER_MODE,
         "sidebar_custom_buttons": settings.SIDEBAR_CUSTOM_BUTTONS
     })
+
+@app.get("/daily", response_class=HTMLResponse)
+async def daily_panel(request: Request):
+    if not _is_authenticated_admin(request):
+        from fastapi.responses import RedirectResponse
+        return RedirectResponse("/login?return=%2Fdaily",status_code=302)
+    return templates.TemplateResponse("daily.html",{"request":request,"app_name":settings.APP_NAME})
+
 
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_panel(request: Request):

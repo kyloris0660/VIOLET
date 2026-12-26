@@ -862,9 +862,15 @@ def _soft_search_condition_for_term(
     source_keys.update(_source_concept_key_candidates(normalized))
     linked_tag_names = _tag_names_for_source_keys(db, source_keys)
     tag_keys = _source_concept_key_candidates(normalized)
+    from .daily_projection import search_ids
+    daily_ids = search_ids(db, normalized)
+    surface = getattr(term, "surface", None)
+    if surface and surface != normalized:
+        daily_ids.update(search_ids(db, surface))
 
     condition = _or_non_empty(
         (
+            Media.id.in_(sorted(daily_ids)) if daily_ids else None,
             _media_has_tag_condition(exact_tag_names | linked_tag_names),
             _source_layer_exact_text_condition(normalized, include_needs_review=include_needs_review),
             _source_name_condition(source_keys, include_needs_review=include_needs_review),

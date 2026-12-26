@@ -491,6 +491,9 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
         Raises LLMTransportError for network issues, LLMHTTPStatusError for bad status codes.
         """
+        from .daily import app_origin
+        if app_origin():
+            raise LLMProviderError("daily_budget_managed")
         harden_llm_transport_logging()
         import httpx
 

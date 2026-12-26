@@ -36,6 +36,18 @@ def _worker_main(conn):
                         entries.close()
                     entries = os.scandir(args[0])
                     result = None
+                elif op == "scan_page":
+                    from .daily_io import page
+                    result = page(entries, 512)
+                elif op == "daily_root":
+                    from .daily_io import root_identity
+                    result = root_identity(*args)
+                elif op == "daily_check":
+                    from .daily_io import check_path
+                    result = str(check_path(**args[0])[0])
+                elif op == "daily_hash":
+                    from .daily_io import local_digest
+                    result = local_digest(args[0])
                 elif op == "scan_next":
                     entry = next(entries, None)
                     if entry is None:

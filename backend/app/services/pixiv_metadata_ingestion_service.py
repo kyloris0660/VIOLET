@@ -553,7 +553,9 @@ def _compatible_complete_records(
         .order_by(SourceMetadataRecord.id.asc())
         .all()
     )
-    return [record for record in records if is_trusted_complete_pixiv_metadata_record(record)]
+    # A version-owned daily record cannot leak into the global prior queue.
+    return [record for record in records if is_trusted_complete_pixiv_metadata_record(record)
+            and not (record.provider_record_key or "").startswith("daily:")]
 
 
 def _has_mismatched_pixiv_identity(
@@ -848,6 +850,15 @@ def queue_media_for_pixiv_metadata(session: Session, media: Media | Mapping[str,
     """Persist the canonical Pixiv decision for one newly imported media row."""
 
     media_id = _media_id(media)
+    if isinstance(session, Session) and (version := session.info.get("daily_import_version")):
+        from .daily import current
+        from .daily_projection import register_source
+        item = current(session, version)
+        if not item or item["state"] != "importing" or item["content_hash"] != media.hash:
+            raise PixivMetadataGateError("daily_import_mismatch")
+        record = register_source(session, item, media_id, new=True)
+        pairs = ((record.source_work_id, record.source_page_index),) if record.source_work_id else ()
+        return QueueDecision(media_id, record.status, PARSER_VERSION, pairs, ("filename",))
     priors = parse_approved_fields(_approved_media_fields(media))
     work_pages = distinct_work_pages(priors)
     origins = tuple(sorted({item.source_field for item in priors}))

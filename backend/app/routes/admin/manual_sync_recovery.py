@@ -116,6 +116,11 @@ class RecoveryAction(BaseModel):
 @router.post("/dynamic-library-sync/recovery-items/{source_item_id}")
 def update_recovery(source_item_id: int, body: RecoveryAction, db: Session = Depends(get_db),
                     user: User = Depends(require_admin_mode)):
+    from ...services.daily import admission
+    try:
+        admission(db)
+    except RuntimeError as exc:
+        raise HTTPException(409, detail={"code": "sync_busy"}) from exc
     item = db.get(DynamicSourceItem, source_item_id)
     if item is None or not item.source_root.is_active:
         raise HTTPException(404, detail={"code": "source_item_not_found"})

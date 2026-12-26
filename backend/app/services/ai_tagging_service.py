@@ -182,6 +182,8 @@ def run_ai_tagging(
     *,
     dry_run: bool = False,
     force_suggestions: bool = False,
+    suggest_identities: bool = False,
+    defer_commit: bool = False,
     local_files_only: bool = False,
     schedule_localization: bool = True,
 ) -> Dict[str, Any]:
@@ -237,7 +239,8 @@ def run_ai_tagging(
             action = "suggestion"
 
         db_category = WD_CATEGORY_MAP.get(wd_category, "general")
-        if force_suggestions and action == "confirmed":
+        as_suggestion = force_suggestions or (suggest_identities and db_category in AI_PROPER_NOUN_CATEGORIES)
+        if as_suggestion and action == "confirmed":
             action = "suggestion"
 
         pred_entry = {
@@ -269,7 +272,7 @@ def run_ai_tagging(
             continue
         tag_obj = tag_objects[0]
 
-        effective_confirm_threshold = 1.1 if force_suggestions else confirm_thresh
+        effective_confirm_threshold = 1.1 if as_suggestion else confirm_thresh
         added = add_ai_tag_to_media(
             db,
             media_id=media_id,
@@ -281,6 +284,8 @@ def run_ai_tagging(
 
         if added:
             if action == "confirmed":
+                if defer_commit:
+                    summary.setdefault("owned_confirmed_ids", []).append(tag_obj.id)
                 summary["tags_added"] += 1
             else:
                 summary["suggestions_added"] += 1
@@ -288,7 +293,7 @@ def run_ai_tagging(
             summary["skipped_locked"] += 1
 
     if not dry_run and (summary["tags_added"] > 0 or summary["suggestions_added"] > 0):
-        db.commit()
+        db.flush() if defer_commit else db.commit()
         affected_tag_ids = [
             t.id for t in db.query(Tag).join(
                 blombooru_media_tags,
@@ -297,7 +302,8 @@ def run_ai_tagging(
         ]
         if affected_tag_ids:
             update_tag_counts(db, affected_tag_ids)
-            db.commit()
+            if not defer_commit:
+                db.commit()
 
     return summary
 

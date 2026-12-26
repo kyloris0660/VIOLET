@@ -14,16 +14,31 @@ class SourceCopyError(OSError):
         self.diagnostic = detail
 
 
-def _copy_worker(source, destination, conn):
+def _copy_worker(source, destination, conn, proof=None):
     stage = "source_stat"
     try:
         digest = hashlib.md5()
-        before = Path(source).stat()
+        if proof:
+            from .daily_io import check_path, local_handle
+            path, before = check_path(**proof)
+            if path != Path(source):
+                raise OSError("source_handle_escape")
+            reader = local_handle(path, before)
+        else:
+            before = Path(source).stat()
+            reader = open(source, "rb")
         stage = "source_copy"
-        with open(source, "rb") as src, open(destination, "wb") as dst:
-            for chunk in iter(lambda: src.read(1024 * 1024), b""):
-                dst.write(chunk)
-                digest.update(chunk)
+        with reader as src:
+            stage = "target_copy"
+            with open(destination, "wb") as dst:
+                while True:
+                    stage = "source_copy"
+                    chunk = src.read(1024 * 1024)
+                    stage = "target_copy"
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+                    digest.update(chunk)
         stage = "source_stat"
         after = Path(source).stat()
         if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
@@ -43,14 +58,15 @@ def _copy_worker(source, destination, conn):
         conn.close()
 
 
-def copy_source(source: Path, destination: Path, *, timeout_seconds: int, expected_hash=None):
+def copy_source(source: Path, destination: Path, *, timeout_seconds: int, expected_hash=None, proof=None):
     # The parent owns this newly created path before launching a cancellable
     # child; cleanup never targets a preexisting user's file.
     with destination.open("xb"):
         pass
     started = time.monotonic()
     parent, child = multiprocessing.Pipe(duplex=False)
-    process = multiprocessing.Process(target=_copy_worker, args=(str(source), str(destination), child), daemon=True)
+    args = (str(source), str(destination), child)
+    process = multiprocessing.Process(target=_copy_worker, args=(*args, proof) if proof else args, daemon=True)
     try:
         try:
             process.start()
@@ -59,7 +75,13 @@ def copy_source(source: Path, destination: Path, *, timeout_seconds: int, expect
                 "shared_dependency": "source_worker_start"}, stage="copy_worker_start", status="start_failed",
                 started=started, timeout=timeout_seconds, exitcode=None)) from exc
         child.close()
-        process.join(timeout=timeout_seconds)
+        # Drain before joining: an error payload may exceed the Windows pipe buffer.
+        ready = parent.poll(max(0, timeout_seconds - (time.monotonic() - started)))
+        try:
+            message = parent.recv() if ready else ("error", None)
+        except EOFError:
+            message = ("error", None)
+        process.join(timeout=max(0, timeout_seconds - (time.monotonic() - started)))
         if process.is_alive():
             process.terminate()
             process.join(timeout=2)
@@ -68,10 +90,7 @@ def copy_source(source: Path, destination: Path, *, timeout_seconds: int, expect
                 process.join(timeout=2)
             raise SourceCopyError(worker_detail(None, stage="source_copy", status="timeout",
                 started=started, timeout=timeout_seconds, exitcode=process.exitcode))
-        try:
-            status, result = parent.recv() if parent.poll(1) else ("error", None)
-        except EOFError:
-            status, result = "error", None
+        status, result = message
         observed_hash = result if status == "ok" else (result or {}).get("copied_content_hash")
         if expected_hash and observed_hash and expected_hash != observed_hash:
             raise SourceCopyError({"stage": "source_copy", "reason": "content_changed_after_plan",
@@ -93,3 +112,5 @@ def copy_source(source: Path, destination: Path, *, timeout_seconds: int, expect
     finally:
         parent.close()
         child.close()
+        if process.pid is not None and not process.is_alive():
+            process.close()

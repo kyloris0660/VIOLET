@@ -1,0 +1,357 @@
+"""Publish only support owned by an exact daily source version.
+
+Each support is one incidence of the version -> concept graph. Neighbours are
+joined through a stable anchor at read time; cutting the last edge splits the
+component immediately, without rewriting or taking ownership of its peers.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+from sqlalchemy import text
+
+from ..models import SourceMetadataRecord
+from .daily import POLICY, advance, change, current, digest, installed, now, pack, prior_for_version, row, sql
+from . import pixiv_metadata_ingestion_service as pixiv
+from .pixiv_metadata_ingestion_service import PixivMetadataState as Status
+from .source_concept_resolver_service import parse_parenthetical
+from .source_concept_search_service import _unsafe_text_reason
+from .source_metadata_registry_service import canonical_source_key as key, normalize_source_text
+from .tag_localization_policy import is_display_alias_manually_revoked, is_translation_effectively_accepted
+
+
+def conflicts(db, media_id, work, page):
+    if pixiv._has_mismatched_pixiv_identity(db, media_id, work, page):
+        return True
+    for r in db.query(SourceMetadataRecord).filter_by(
+            media_id=media_id, provider="pixiv", metadata_kind=pixiv.QUEUE_METADATA_KIND,
+            status=Status.COMPLETE.value):
+        if (r.source_work_id, r.source_page_index) != (work, page) and pixiv.is_trusted_complete_pixiv_metadata_record(r):
+            return True
+    return bool(sql(db, """SELECT 1 FROM violet_daily_item WHERE live AND media_id=:id
+        AND work IS NOT NULL AND (work,page) IS DISTINCT FROM (:work,:page)
+        AND stages->>'source' NOT IN ('conflict','page_mismatch','identity_mismatch') LIMIT 1""",
+        id=media_id, work=work, page=page).scalar())
+
+
+def register_source(db, item, media_id, *, new=False):
+    """Called at Media flush, or for an alias of already committed content."""
+    version = item["version"]
+    state, work, page, hints = prior_for_version(item["relative_path"])
+    owned = db.query(SourceMetadataRecord).filter_by(
+        provider="pixiv", provider_record_key="daily:" + version).one_or_none()
+    if owned is not None:
+        if (owned.media_id, owned.source_work_id, owned.source_page_index) != (media_id, work, page):
+            raise ValueError("daily_identity_changed")
+        return owned
+    status = {"pending": Status.PENDING, "weak": Status.CONFLICT,
+              "conflict": Status.CONFLICT, "not_applicable": Status.NOT_APPLICABLE}[state]
+    if work and conflicts(db, media_id, work, page):
+        status = Status.CONFLICT
+        state = "conflict"
+    # Do not borrow a canonical record owned by an earlier version or reopen it.
+    owned = SourceMetadataRecord(
+        provider="pixiv", provider_record_key="daily:" + version,
+        media_id=media_id, source_work_id=work, source_page_index=page,
+        metadata_kind=pixiv.QUEUE_METADATA_KIND, data_type_label="local_runtime_source_prior",
+        status=status.value, raw_metadata_json={
+            "parser_version": pixiv.PARSER_VERSION, "pixiv_ingestion_state": status.value,
+            "parser_evidence": [{"work_id": x.work_id, "page_index": x.page_index} for x in hints],
+        }, provenance={"source": "daily_filename", "version": version, "policy": POLICY})
+    db.add(owned)
+    db.flush()
+    change(db, version, record_id=owned.id, media_id=media_id, work=work, page=page,
+           stages={"source": state}, facts={"created_media": new, "record_revision": int(owned.binding_revision)})
+    return owned
+
+
+def visible_sql():
+    return """
+      FROM violet_daily_support s JOIN violet_daily_item i ON i.version=s.version
+        AND i.live AND i.revision=s.revision AND i.media_id=s.media_id
+      JOIN blombooru_source_metadata_records r ON r.id=i.record_id AND r.media_id=s.media_id
+        AND r.provider='pixiv' AND r.status='metadata_complete'
+        AND r.source_work_id=i.work AND r.source_page_index=i.page
+        AND r.binding_revision=(i.facts->>'record_revision')::int
+        AND r.provider_record_key='daily:'||i.version
+      JOIN violet_daily_work w ON w.provider='pixiv' AND w.work=i.work
+        AND w.revision=i.facts->>'work_revision' AND w.state='ready'
+    """
+
+
+# Existing active author supports can join new names only through the provider's
+# stable id, never a common display name. No changes to the historical run.
+OLD = """
+ FROM blombooru_source_metadata_records r
+ JOIN blombooru_source_concept_product_media_bindings b
+   ON b.source_metadata_record_id=r.id AND b.media_id=r.media_id AND b.source_revision=r.binding_revision
+ JOIN blombooru_source_concept_product_runs p ON p.id=b.product_run_id AND p.status='active'
+ JOIN blombooru_source_concept_evidence e ON e.id=b.evidence_id AND e.status='active'
+ JOIN blombooru_source_concepts c ON c.id=e.concept_id AND c.status='active'
+ JOIN blombooru_source_concept_signals g ON g.id=e.signal_id AND g.status IN ('active','needs_review')
+   AND r.status IN ('observed','active','accepted','metadata_complete') AND c.superseded_by_concept_id IS NULL
+   AND NOT EXISTS(SELECT 1 FROM blombooru_source_concept_signal_links l
+     WHERE l.signal_id=g.id AND l.concept_id=c.id AND l.link_status<>'superseded' AND l.negative_reason_code IS NOT NULL)
+"""
+
+
+def prior_nodes(db, value):
+    # Only a current historical alias with live approved support may
+    # retrieve a daily peer. Do not copy it into a new revision.
+    nodes = set()
+    if not sql(db, "SELECT 1 FROM violet_daily_support LIMIT 1").scalar():
+        return nodes
+    for cid, role, uid in sql(db, """SELECT DISTINCT c.id, c.concept_type_hint, r.artist_id """ + OLD + """
+      JOIN blombooru_source_concept_aliases a ON a.concept_id=c.id AND a.status='active'
+      WHERE a.alias_key=:k AND r.provider='pixiv' AND g.status='active' AND (
+          (c.concept_type_hint='artist' AND g.source_kind='pixiv_stable_creator_identity'
+             AND a.alias_role IN ('pixiv_creator_identity_anchor','pixiv_creator_observation'))
+          OR (c.concept_type_hint IN ('character','work') AND g.role_hint=c.concept_type_hint
+             AND g.source_kind IN ('pixiv_tag','provider_tag') AND a.alias_role='pixiv_tag_observation'))
+        AND EXISTS (SELECT 1 FROM violet_daily_support ns WHERE ns.node=CASE
+            WHEN c.concept_type_hint='artist' THEN 'artist:'||r.artist_id ELSE 'established:'||c.id::text END)
+        """, k=value):
+        if role == "artist" and uid:
+            nodes.add("artist:" + uid)
+        elif role in ("work","character"):
+            nodes.add("established:" + str(cid))
+    return nodes
+
+
+def search_ids(db, term):
+    if not installed(db) or not term or is_display_alias_manually_revoked(term):
+        return set()
+    value = key(term)
+    if not value:
+        return set()
+    result = set()
+    backward = prior_nodes(db, value)
+    nodes = set()
+    # Narrow the relation first. A common name may select several separate
+    # nodes. Expanding an alias of one never crosses into the other.
+    for mid, node, kind in sql(db, "SELECT DISTINCT s.media_id,s.node,s.kind " + visible_sql()
+                              + " WHERE s.term=:k", k=value):
+        result.add(mid)
+        if kind in ("artist", "artist_alias", "character", "work", "approved_alias"):
+            nodes.add(node)
+    if nodes or backward:
+        result.update(sql(db, "SELECT DISTINCT s.media_id " + visible_sql()
+                          + " WHERE s.node=ANY(:nodes)", nodes=list(nodes | backward)).scalars())
+    prior = [int(n[12:]) for n in nodes if n.startswith("established:")]
+    if prior:
+        result.update(sql(db,"SELECT DISTINCT b.media_id " + OLD + """
+            WHERE r.provider='pixiv' AND c.id=ANY(:ids) AND g.status='active'
+            AND g.role_hint=c.concept_type_hint AND c.concept_type_hint IN ('character','work')
+            AND g.source_kind IN ('pixiv_tag','provider_tag')""", ids=prior).scalars())
+    artists = [n[7:] for n in nodes if n.startswith("artist:")]
+    if artists:
+        result.update(sql(db, "SELECT DISTINCT b.media_id " + OLD + """
+          WHERE r.provider='pixiv' AND r.artist_id=ANY(:artists) AND c.concept_type_hint='artist'
+          AND g.source_kind='pixiv_stable_creator_identity'""", artists=artists).scalars())
+    return result
+
+
+def details(db, media_id):
+    if not installed(db):
+        return []
+    result = {}
+    for rec in sql(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence """ +
+                   visible_sql() + " WHERE s.media_id=:m ORDER BY i.work,i.page,s.kind,s.term", m=media_id).mappings():
+        x = result.setdefault(rec["version"], {"work": rec["work"], "page": rec["page"],
+                                                "provider": "Pixiv", "terms": []})
+        if not _unsafe_text_reason(rec["label"]):
+            x["terms"].append({"kind": rec["kind"], "label": rec["label"],
+                               "origin": rec["evidence"]["origin"],
+                               "original": rec["evidence"].get("original")})
+    return list(result.values())
+
+
+def clean_page(page):
+    """Keep only normalized public metadata, never provider account/session payloads."""
+    fields = {k: page.get(k) for k in ("work_id", "page_index", "page_count", "title",
+                                      "creator_id", "creator_name", "creator_account", "tags", "normalizer_version")}
+    fields["tags"] = list(fields.get("tags") or [])
+    return fields
+
+
+def record_from_page(record, page, version):
+    if record.provider_record_key != "daily:" + version or (
+        record.source_work_id, record.source_page_index
+    ) != (page["work_id"], page["page_index"]):
+        raise ValueError("wrong_work_page")
+    record.title = page.get("title")
+    record.artist_id = page.get("creator_id")
+    record.artist_name = page.get("creator_name")
+    record.data_type_label = "authenticated_provider_metadata"
+    record.status = Status.COMPLETE.value
+    record.retrieved_at = now()
+    record.raw_metadata_json = {"id": page["work_id"], "num": page["page_index"],
+        "tags": page["tags"], "title": page.get("title"), "user_id": page.get("creator_id"),
+        "user_name": page.get("creator_name"), "user_account": page.get("creator_account"),
+        "category": "pixiv", **({"page_count": page["page_count"]} if page.get("page_count") else {})}
+    record.provenance = {"source": "gallery_dl_authenticated_metadata", "version": version,
+        "parser_version": pixiv.PARSER_VERSION, "metadata_normalizer_version": page["normalizer_version"],
+        "stable_identity_key": {"provider": "pixiv", "work_id": page["work_id"], "page_index": page["page_index"]}}
+    if not pixiv.is_trusted_complete_pixiv_metadata_record(record):
+        raise ValueError("incomplete_provider_evidence")
+
+
+def existing_neighbours(db, page):
+    """Lookup scoped old candidates by indexed signal key. Never scan old candidate pairs."""
+    raw = {key(t) for t in page["tags"] if key(t)}
+    candidates = defaultdict(set)
+    if raw:
+        for k, cid, role, context in sql(db, """
+           SELECT DISTINCT g.canonical_key,c.id,c.concept_type_hint,g.work_context_key """ + OLD + """
+           WHERE g.canonical_key=ANY(:keys) AND r.provider='pixiv' AND g.role_hint=c.concept_type_hint
+           AND g.source_kind IN ('pixiv_tag','provider_tag') AND c.concept_type_hint IN ('character','work')
+           AND g.status='active'""", keys=sorted(raw)):
+            candidates[k].add((cid, role, context))
+    return candidates
+
+
+def projection(db, page, revision, translations=None, decisions=None):
+    """Plan in a read transaction. Lexical observations alone are not identity edges."""
+    terms = {}
+    old = existing_neighbours(db, page)
+    decisions = decisions or {}
+    translations = translations or {}
+    work = page["work_id"]
+    creator = page.get("creator_id")
+    context = {key(t) for t in page["tags"]}
+    counts = dict(candidates=sum(map(len, old.values())), reused=0, pending=0, cannot_link=0)
+
+    def put(node, kind, value, origin="pixiv", original=None):
+        label = normalize_source_text(value)
+        if not label or len(label) > 256 or _unsafe_text_reason(label):
+            return
+        k = key(label)
+        if k:
+            terms[node, kind, k] = (label, {"origin": origin, "policy": POLICY, "work": work,
+                "page": page["page_index"], "original": original, "revision": revision})
+
+    put("work:" + work, "work_id", work)
+    put("work:" + work, "title", page.get("title"))
+    put("page:" + work + ":" + str(page["page_index"]), "page", f"{work}_p{page['page_index']}")
+    node = "artist:" + creator if creator else "unverified:" + revision
+    put(node, "artist" if creator else "artist_name", page.get("creator_name"))
+    put(node, "artist_alias" if creator else "artist_name", page.get("creator_account"))
+    if creator:
+        put(node, "artist", "uid_" + creator)
+        # Historical aliases are joined on demand.
+    for raw in page["tags"]:
+        k = key(raw)
+        if not k or _unsafe_text_reason(raw):
+            continue
+        base, ctx = parse_parenthetical(raw)
+        if ctx:
+            put("context:" + digest((work, ctx)), "context", ctx)
+            put("surface:" + digest((work, k)), "surface", base)
+        role = "source_tag"
+        anchor = "observation:" + digest((revision, k))
+        candidates = old.get(k, set())
+        # A prior approval must match the role AND work context. Competing
+        # concept ids remain candidates, even if their visible labels match.
+        matching = [(cid, r) for cid, r, wc in candidates if
+                    (r == "work" and not wc) or (wc and key(wc) in context | {key(ctx)})]
+        if len(set(matching)) == 1 and len(candidates) == 1:
+            cid, role = matching[0]
+            anchor = "established:" + str(cid)
+            counts["reused"] += 1
+        elif candidates or ctx:
+            counts["pending"] += 1
+        decision = decisions.get(k, {})
+        if decision.get("disposition") == "cannot_link" or decision.get("manual_negative"):
+            anchor, role = "observation:" + digest((revision, k)), "source_tag"
+            counts["cannot_link"] += 1
+        elif (decision.get("disposition") == "must_link" and decision.get("revision") == revision
+              and decision.get("policy") == POLICY and decision.get("role") in ("character", "work")
+              and key(decision.get("context")) in context and decision.get("accepted") is True):
+            role = decision["role"]
+            anchor = "approved:" + digest((role, key(decision["context"]), decision["identity"]))
+            for alias in decision.get("aliases", ()):
+                put(anchor, "approved_alias", alias, "approved_context", raw)
+        put(anchor, role, raw)
+        translation = translations.get(raw)
+        if translation and is_translation_effectively_accepted(raw) and not is_display_alias_manually_revoked(translation):
+            put(anchor, "translation", translation, "zh-CN", raw)
+    return terms, counts
+
+
+def publish(db, version, *, translations=None, decisions=None):
+    item = current(db, version)
+    if not item or not item["media_id"] or not item["work"]:
+        raise ValueError("unbound_daily_source")
+    work = row(db, "SELECT * FROM violet_daily_work WHERE provider='pixiv' AND work=:work", work=item["work"])
+    if not work or work["state"] != "ready":
+        raise ValueError("stale_provider_revision")
+    page = work["metadata"].get(str(item["page"]))
+    if not page:
+        raise ValueError("page_mismatch")
+    revision = digest((POLICY, work["revision"], item["page"], version))
+    terms, counts = projection(db, page, revision, translations, decisions)
+    if not terms:
+        raise ValueError("empty_source_support")
+    db.commit()
+    from .pixiv_product_integration_service import apply_incremental_pixiv_support
+    return apply_incremental_pixiv_support(db, item, page, work["revision"], revision, terms, counts)
+
+
+def apply_owned(db, item, page, work_revision, revision, terms, counts):
+    """Only the incoming version's support is mutable; no global active-key replacement."""
+    sql(db, "SET LOCAL lock_timeout='1200ms'")
+    sql(db, "SET LOCAL statement_timeout='5s'")
+    v = item["version"]
+    live = row(db, """SELECT i.* FROM violet_daily_item i JOIN violet_daily_work w ON w.work=i.work
+        AND w.provider='pixiv' AND w.state='ready' AND w.revision=:wr
+        WHERE i.version=:v AND i.live FOR UPDATE OF i,w""", v=v, wr=work_revision)
+    if not live or any(live[k] != item[k] for k in ("record_id", "media_id", "revision", "updated")):
+        raise ValueError("stale_daily_plan")
+    record = db.query(SourceMetadataRecord).filter_by(id=item["record_id"]).populate_existing().with_for_update().one()
+    if (record.media_id != item["media_id"] or record.binding_revision != item["facts"]["record_revision"]
+            or record.status not in pixiv.OPEN_ACQUISITION_STATES | {Status.COMPLETE.value}):
+        raise ValueError("source_revision_conflict")
+    before = {(r.node, r.kind, r.term): (r.label, r.evidence) for r in sql(db,
+              "SELECT * FROM violet_daily_support WHERE version=:v", v=v)}
+    dropped = set(before) - set(terms)
+    added = set(terms) - set(before)
+    diff = dict(added=len(added), removed=len(dropped), kept=len(before) - len(dropped))
+    if live["revision"] == revision and before == terms:
+        if live["stages"]["source"] != "ready":
+            change(db, v, stages={"source":"ready"})
+        db.commit()
+        return diff
+    if live["revision"] != revision:
+        record_from_page(record, page, v)
+        db.flush()
+        db.refresh(record)
+    for node, kind, term in dropped:
+        sql(db, """DELETE FROM violet_daily_support WHERE version=:v AND revision=:rev
+            AND node=:node AND kind=:kind AND term=:term""", v=v, rev=live["revision"], node=node, kind=kind, term=term)
+    db.execute(text("""INSERT INTO violet_daily_support(version,revision,media_id,node,kind,term,label,evidence)
+        VALUES(:v,:rev,:mid,:node,:kind,:term,:label,CAST(:ev AS jsonb))
+        ON CONFLICT(version,revision,node,kind,term) DO UPDATE SET label=excluded.label,evidence=excluded.evidence"""),
+        [{"v": v, "rev": revision, "mid": live["media_id"], "node": node, "kind": kind, "term": term,
+          "label": label, "ev": pack(ev)} for (node, kind, term), (label, ev) in terms.items()])
+    if live["revision"] and live["revision"] != revision:
+        sql(db, "DELETE FROM violet_daily_support WHERE version=:v AND revision=:r", v=v, r=live["revision"])
+    counts.update(diff, nodes=len({n for n, _, _ in terms}),
+                  affected_nodes=len({n for n, _, _ in set(terms) | set(before)}))
+    change(db, v, revision=revision, stages={"source": "ready"}, facts={
+        "work_revision": work_revision, "record_revision": record.binding_revision,
+        "source_at": now().isoformat(), "graph": counts})
+    advance(db)
+    db.commit()
+    return diff
+
+
+def withdraw(db, version, reason="superseded"):
+    """A missing root never calls this. Withdraw only positively superseded/rolled back versions."""
+    item = row(db, "SELECT * FROM violet_daily_item WHERE version=:v AND live FOR UPDATE", v=version)
+    if item:
+        change(db, version, live=False, state=reason, reason=reason)
+        sql(db, """UPDATE blombooru_source_metadata_records SET status='superseded'
+               WHERE id=:rid AND provider_record_key=:key AND binding_revision=:rev
+               AND status NOT IN ('invalid','rejected','superseded')""",
+            rid=item["record_id"], key="daily:" + version, rev=item["facts"].get("record_revision"))
+        advance(db)

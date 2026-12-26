@@ -21,7 +21,7 @@ CREATE TABLE public.violet_daily_item (
 CREATE UNIQUE INDEX violet_daily_live ON public.violet_daily_item(root_id,path_hash) WHERE live;
 CREATE INDEX violet_daily_pending ON public.violet_daily_item(scope,state,available) WHERE live;
 CREATE INDEX violet_daily_media ON public.violet_daily_item(media_id) WHERE live;
-CREATE INDEX violet_daily_work ON public.violet_daily_item(work,page) WHERE live;
+CREATE INDEX violet_daily_item_work ON public.violet_daily_item(work,page) WHERE live;
 CREATE TABLE public.violet_daily_work (
   provider text NOT NULL, work text NOT NULL, state text NOT NULL, revision text,
   attempts integer NOT NULL DEFAULT 0, next_try timestamptz, updated timestamptz NOT NULL DEFAULT now(),

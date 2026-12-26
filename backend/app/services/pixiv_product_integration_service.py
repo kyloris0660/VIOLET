@@ -818,6 +818,12 @@ def _upsert_product_projection(
     session.flush()
 
 
+def apply_incremental_pixiv_support(session, item, page, work_revision, revision, terms, counts):
+    """Separate version ownership from the exclusive, historical PX3 publication."""
+    from .daily_projection import apply_owned
+    return apply_owned(session, item, page, work_revision, revision, terms, counts)
+
+
 def apply_pixiv_product_plan(
     session: Session,
     run: PixivClusteringRun,
