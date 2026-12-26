@@ -34,27 +34,27 @@ def _state() -> dict[str, object]:
         '26a6fc8d30ba2b2eae69f55a8e7c33d5a4b9cdd3:docs/state/current-phase.json'))
 
 
-def test_current_handoff_is_exact_a1_projection() -> None:
+def test_current_handoff_is_exact_source_fixes_projection() -> None:
     state = load_state(ROOT / 'docs/state/current-phase.json')
     handoff = (ROOT / 'docs/current-handoff.md').read_text(encoding='utf-8')
     assert handoff == render_handoff(state)
     assert 55 <= len(handoff.splitlines()) <= 115
-    assert state['phase_id'] == 'PRODUCTION-PIXIV-A1'
-    assert 'PR #150 已合并' in handoff
+    assert state['phase_id'] == 'PIXIV-SOURCE-FIXES'
+    assert 'PR #152 已合并' in handoff
 
 
-def test_a1_state_and_active_docs_validate() -> None:
+def test_source_fixes_state_and_active_docs_validate() -> None:
     state = load_state(ROOT / 'docs/state/current-phase.json')
     validate_state(state)
     validate_roadmaps(state)
-    assert state['previous_phase_pr_number'] == 150
-    assert state['safe_to_merge'] is False
-    assert state['route_approved'] is False
+    assert state['previous_phase_pr_number'] == 152
+    assert state['a2_release']['safe_to_merge'] is False
+    assert state['a2_release']['route_approved'] is False
     assert state['next_phase_started'] is False
 
 
 @pytest.mark.parametrize('field', ['merge','provider_network','llm','truth_mutation','original_file_mutation'])
-def test_a1_authority_cannot_expand(field):
+def test_source_fixes_authority_cannot_expand(field):
     state = load_state(ROOT / 'docs/state/current-phase.json')
     state['authorities'][field] = True
     with pytest.raises(DocumentationStateError, match='forbidden'):

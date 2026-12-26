@@ -35,6 +35,7 @@ from app.services.pixiv_metadata_ingestion_service import (
     mark_work_state,
     llm_budget_policy,
     manifest_scoped_outcome_key,
+    parse_gallery_dl_stdout,
     pending_distinct_work_ids,
     persist_complete_work,
     persist_page_local_work_disposition,
@@ -1789,3 +1790,34 @@ def test_lineage_cleanup_supersedes_only_pr136_untrusted_rows_and_preserves_othe
     assert trusted.status == "observed"
     assert generated_untrusted.status == "superseded"
     assert historical.status == "observed"
+
+
+def test_series_descriptor_is_not_a_second_pixiv_work():
+    for series in ({"id": 98765, "title": "Series"}, {"id": 98765, "title": "S", "order": 2}):
+        work = {
+            "id": 123456789,
+            "num": 0,
+            "page_count": 1,
+            "user": {"id": 42, "name": "Artist"},
+            "tags": ["tag"],
+            "series": series,
+        }
+        for payload in ([2, work], [3, "url", work], [[2, work], [3, "url", work]]):
+            pages = parse_gallery_dl_stdout(json.dumps(payload), "123456789")
+            assert [(page["work_id"], page["page_index"]) for page in pages] == [("123456789", 0)]
+            assert pages[0]["raw"]["series"] == series
+
+
+def test_series_exception_does_not_hide_other_artworks():
+    work = {"id": 123456789, "num": 0, "page_count": 1, "title": "First"}
+    other = {**work, "id": 999999999}
+    for payload in (
+        [work, other],
+        {**work, "items": [other]},
+        [3, "url", {**work, "items": [other]}],
+        {**work, "series": other},
+        {**work, "series": {"id": 1, "title": "S", "items": [other]}},
+        {**work, "items": [{"pid": 999999999}]},
+    ):
+        with pytest.raises(PixivMetadataGateError, match="provider_identity_mismatch"):
+            parse_gallery_dl_stdout(json.dumps(payload), "123456789")

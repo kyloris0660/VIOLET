@@ -1056,21 +1056,27 @@ def build_gallery_dl_metadata_command(entrypoint: Sequence[str], work_id: str) -
 def _extract_payload_records(value: Any) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     if isinstance(value, Mapping):
-        if any(key in value for key in ("id", "illust_id", "work_id", "num", "page", "page_index")):
+        is_work = _looks_like_gallery_dl_work_record(value)
+        if is_work or any(key in value for key in ("id", "num", "page", "page_index")):
             records.append(dict(value))
-        for nested in value.values():
+        for field, nested in value.items():
+            # A series descriptor inside a work can have its own id and title.
+            # Never hide a nested work, a page or a collection under this rule.
+            if (
+                is_work
+                and field == "series"
+                and isinstance(nested, Mapping)
+                and {"id", "title"} <= nested.keys() <= {"id", "title", "order"}
+                and not any(isinstance(v, (Mapping, list, tuple)) for v in nested.values())
+            ):
+                continue
             if isinstance(nested, (Mapping, list, tuple)):
                 records.extend(_extract_payload_records(nested))
     elif isinstance(value, (list, tuple)):
-        # gallery-dl event rows commonly use [event_type, url, metadata].
-        if (
-            len(value) >= 3
-            and not isinstance(value[0], (Mapping, list, tuple))
-            and isinstance(value[-1], Mapping)
-        ):
-            records.append(dict(value[-1]))
-        else:
-            for nested in value:
+        # Use the same work boundary for [type, metadata], [type, url,
+        # metadata] and ordinary lists. Event numbers and URLs are scalars.
+        for nested in value:
+            if isinstance(nested, (Mapping, list, tuple)):
                 records.extend(_extract_payload_records(nested))
     return records
 

@@ -64,9 +64,14 @@ outside the automated contract.
 
 ## Current Phase Boundary
 
-<!-- CURRENT_PHASE: PRODUCTION-IMPORT-RECOVERY -->
+<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->
 
-当前修复契约为 `production_import_recovery_v1`，入口为
+本次为独立代码维护，仅检查来源解析与分组行为。没有新的阶段达标、生产放行或路线批准。
+PR #153 继续适用原验收条件。以下各阶段说明、授权与结果仅适用于对应历史版本。
+
+### 已合并的 PR #152
+
+当时的修复契约为 `production_import_recovery_v1`，入口为
 `scripts/check_production_import_recovery.py`，统一检查器使用
 `--import-recovery-evidence`。它核对同候选 focused/PostgreSQL 原始测试结果、
 逐项恢复附件、日常启动锚点和重启身份、有界面 Edge 与原五样本/51绑定。
@@ -79,7 +84,7 @@ outside the automated contract.
 恢复、原库 API 与启动器证据；公开摘要为脱敏投影。项目负责人复审与合并
 权限始终独立，不能使用旧副本契约替代原库验收。
 
-当前阶段为 **PRODUCTION-PIXIV-A1**：执行代理依据项目所有者授权完成生产 Pixiv
+当时阶段为 **PRODUCTION-PIXIV-A1**：执行代理依据项目所有者授权完成生产 Pixiv
 接入与原库验收；PR #150 已合并。历史 PX 的限制和证据仅描述其原阶段。
 A1 方案见 `docs/plans/production-pixiv-a1.md`；项目负责人复审尚未完成。
 本阶段不执行 A2/A3，不授权 merge、main push 或额外 reviewer。

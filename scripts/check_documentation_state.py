@@ -2430,7 +2430,40 @@ def _validate_scv2_px3_state(state: dict[str, Any], *, root: Path) -> None:
             )
 
 
+SOURCE_FIXES = "PIXIV-SOURCE-FIXES"
+SOURCE_BASE = "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d"
+
+
+def _validate_source_fixes(state: dict[str, Any], root: Path) -> None:
+    # The accepted import report belongs to its original candidate. Never
+    # project its operational permissions or results onto maintenance code.
+    prior = json.loads(_trusted_git_value(root, "show", f"{SOURCE_BASE}:docs/state/current-phase.json"))
+    keys = (*prior["authorities"], "provider_network", "llm", "truth_mutation", "auto_sync")
+    expected = {
+        **{k: prior[k] for k in ("schema_version", "repository", "deferred_debt", "resolved_debt", "durable_links")},
+        "phase_id": SOURCE_FIXES,
+        "branch": "codex/pixiv-source-resolution-fixes",
+        "accepted_mainline_base": SOURCE_BASE,
+        "previous_phase_pr_number": 152,
+        "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
+        "current_status": "SOURCE_FIXES_ONLY_A2_RELEASE_FROZEN",
+        "manual_acceptance_status": "not_performed",
+        "next_phase_started": False,
+        "a2_release": {"target_met": False, "safe_to_merge": False, "route_approved": False},
+        "authorities": dict.fromkeys(keys, False),
+        "updated_at": "2026-12-26",
+    }
+    if json.dumps(state, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise DocumentationStateError("source_fixes_forbidden_state_drift")
+    for link in expected["durable_links"]:
+        if not (root / link["path"]).is_file():
+            raise DocumentationStateError("source_fixes_missing_link")
+
+
 def validate_state(state: dict[str, Any], *, root: Path = ROOT) -> None:
+    if state.get("phase_id") == SOURCE_FIXES:
+        _validate_source_fixes(state, root)
+        return
     if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
         from scripts.production_import_recovery_state import validate
         validate(state, root)
@@ -3130,6 +3163,10 @@ def validate_git_ancestry(
     root: Path = ROOT,
     implementation_evidence: dict[str, Any] | None = None,
 ) -> None:
+    if state.get("phase_id") == SOURCE_FIXES:
+        if _trusted_git_value(root, "merge-base", SOURCE_BASE, "HEAD") != SOURCE_BASE:
+            raise DocumentationStateError("source_fixes_base_ancestry")
+        return
     if state.get('phase_id') in {'PRODUCTION-PIXIV-A1', 'PRODUCTION-IMPORT-RECOVERY'}:
         if _trusted_git_value(root, 'rev-parse', '--abbrev-ref', 'HEAD') != state['branch']:
             raise DocumentationStateError('a1_live_branch')
@@ -3404,11 +3441,13 @@ def _validate_scv2_px3_roadmaps(state: dict[str, Any], *, root: Path) -> None:
 
 
 def validate_roadmaps(state: dict[str, Any], *, root: Path = ROOT) -> None:
-    if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
+    if state.get("phase_id") in {SOURCE_FIXES, "PRODUCTION-IMPORT-RECOVERY"}:
         for path in ACTIVE_ROUTE_PATHS:
             content = (root / path.relative_to(ROOT)).read_text(encoding='utf-8')
-            if re.findall(r'<!-- CURRENT_PHASE: ([^ ]+) -->', content) != ['PRODUCTION-IMPORT-RECOVERY']:
-                raise DocumentationStateError('import_recovery_roadmap_marker')
+            if re.findall(r'<!-- CURRENT_PHASE: ([^ ]+) -->', content) != [state["phase_id"]]:
+                if state["phase_id"] == SOURCE_FIXES:
+                    raise DocumentationStateError("source_fixes_roadmap_marker")
+                raise DocumentationStateError("import_recovery_roadmap_marker")
         return
     if state.get('phase_id') == 'PRODUCTION-PIXIV-A1':
         for path in ACTIVE_ROUTE_PATHS:
@@ -3876,6 +3915,62 @@ def _render_scv2_px3_handoff(state: dict[str, Any]) -> str:
 def render_handoff(state: dict[str, Any]) -> str:
     """Render the complete public-safe I2 planning handoff."""
 
+    if state.get("phase_id") == SOURCE_FIXES:
+        links = "\n".join(f"- {_link_for_handoff(link)}" for link in state["durable_links"])
+        return f"""# V.I.O.L.E.T. 当前交接
+
+由 docs/state/current-phase.json 生成，修改状态后重新生成。
+
+## 维护范围
+
+- 本次维护为 {state['phase_id']}。
+- 状态为 {state['current_status']}。
+- 维护分支为 {state['branch']}。
+- PR #152 已合并，主线基准为 {state['accepted_mainline_base']}。
+- PR #153 仅供对照，取样自 {state['comparison_head']}。
+- 两个修复均由主线独立承接，不合入该 PR 的其余改动。
+
+## 来源身份
+
+- 系列描述中的 id 和 title 属于系列。
+- 作品、页、集合与其他来源标识继续检查。
+- 同一作品多页保持各自页序，重复页仍须一致。
+- 递归查找改为迭代，继续以字典序最小成员为根。
+- 分组约束、标签、排序及数据库结构不变。
+
+## 验证范围
+
+- 深链与不同合并顺序的定向回归见 test_phase45_sc1_source_concept_resolver.py。
+- 系列、事件与混入其他作品的回归见 test_pixiv_metadata_ingestion_service.py。
+- 项目负责人复审时以当前 PR 的提交、差异与实际验证记录为准。
+- 本次维护未进行人工体验验收。
+- 历史恢复报告只对应原候选，不能证明当前版本已上线。
+
+## 保留与停止
+
+- PR #153 成果去向核清前保持开放。
+- 在线替换冻结，原 PR 的生产验收条件不变。
+- 当前代码合并与服务部署分开。
+- 不运行新 provider、LLM，不写现役库。
+- 原图、人工标签、相册、确认实体保留。
+- 本页不授权同步真实目录或启用自动任务。
+- 既有延后事项与已解决事项保留在状态文件。
+- 独立维护变更可按 PR 回退，无数据迁移。
+
+## 下一项用户结果
+
+恢复积压图库的增量接收，让新图可见、可查、可持续更新。
+导入、补标和来源更新分开记进度，单项失败可重新处理。
+优先验证常用联合标签检索体验。
+新阶段需单独明确范围，本次没有启动。
+
+## 持久参考
+
+{links}
+
+前两项属于已合并的导入恢复工作。
+实际服务版本、运行身份和授权在使用前另核。
+"""
     if state.get('phase_id') == 'PRODUCTION-IMPORT-RECOVERY':
         from scripts.production_import_recovery_state import render
         return render(state)
