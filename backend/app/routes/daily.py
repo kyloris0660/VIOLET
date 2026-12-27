@@ -153,6 +153,25 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
     return result
 
 
+def _progress_item(record, states):
+    item = dict(record)
+    stages = item["stages"] = dict(item["stages"])
+    for stage, field in (("translation", "local_pending"), ("source_translation", "source_pending")):
+        keys = item.pop(field, None) or []
+        if stages.get(stage) == "awaiting_budget" and keys:
+            remaining = {states.get(k) for k in keys}
+            if remaining <= {"needs_review", "needs_context"}:
+                stages[stage] = "needs_review" if "needs_review" in remaining else "needs_context"
+    return item
+
+
+def _progress_items(db, rows):
+    keys = {k for item in rows for field in ("local_pending", "source_pending") for k in item[field] or []}
+    states = dict(sql(db, "SELECT cache_key,status FROM violet_daily_term WHERE cache_key=ANY(:keys)",
+                      keys=list(keys)).all()) if keys else {}
+    return [_progress_item(item, states) for item in rows]
+
+
 @router.get("/items")
 def items(response: Response, kind: str="all", start: int=0, db: Session=Depends(get_db)):
     response.headers["Cache-Control"]="private, no-store"
@@ -160,6 +179,7 @@ def items(response: Response, kind: str="all", start: int=0, db: Session=Depends
     if not c or kind not in PREDICATES or not 0<=start<=1_000_000:
         raise HTTPException(400,"invalid_filter")
     data=sql(db,"""SELECT i.media_id,i.state,i.reason,i.stages,i.first_seen,i.updated,
+        i.facts->'local_terms_pending' AS local_pending,i.facts->'source_terms_pending' AS source_pending,
         i.facts->>'class' AS class_name,i.facts->>'local_error' AS local_error,
         i.facts->>'source_error' AS source_error,i.facts->>'visible_at' AS visible,
         i.facts->>'source_at' AS source_at,i.facts->>'local_at' AS local_at,
@@ -168,7 +188,7 @@ def items(response: Response, kind: str="all", start: int=0, db: Session=Depends
         (i.live OR (i.facts->>'publication'='pending' AND i.media_id IS NULL)) AND i.scope=:s AND """
         +PREDICATES[kind]+" ORDER BY i.first_seen DESC,i.version LIMIT 25 OFFSET :offset",
         s=c["scope"],bad=list(ATTENTION),offset=start).mappings().all()
-    return {"items":[dict(x) for x in data[:24]],"more":len(data)>24}
+    return {"items":_progress_items(db, data[:24]),"more":len(data)>24}
 
 
 @router.get("/media/{media_id}")
@@ -178,11 +198,12 @@ def provenance(media_id:int,response:Response,db: Session=Depends(get_db)):
     if not c:
         return {"sources":[],"items":[]}
     rows=sql(db,"""SELECT stages, facts->>'class' AS class_name,facts->>'tags' AS tags,
+        facts->'local_terms_pending' AS local_pending,facts->'source_terms_pending' AS source_pending,
         facts->>'translated' AS translated,facts->>'suggestions' AS suggestions,
         facts->>'wd_reuse' AS reused, facts->>'class_source' AS class_source,
         facts->'graph' AS graph,state,reason FROM violet_daily_item
         WHERE scope=:s AND media_id=:m AND live ORDER BY first_seen""",s=c["scope"],m=media_id).mappings().all()
-    return {"items":[dict(x) for x in rows],"sources":details(db,media_id) if rows else []}
+    return {"items":_progress_items(db, rows),"sources":details(db,media_id) if rows else []}
 
 
 class Correction(BaseModel):

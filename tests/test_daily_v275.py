@@ -15,6 +15,33 @@ from scripts.phase_contracts import ContractRepositoryContext, check_phase_contr
 from scripts.phase_contracts.daily import GATES_275
 
 
+def test_reading_uses_only_linked_review_results():
+    from backend.app.services import daily_projection as projection
+    held = {"status":"awaiting_budget", "relation":"cannot_link"}
+    readings = {"Blue Sky":dict(held), "雲":dict(held), "別":dict(held),
+                "空":{"status":"translated","display":"天空","origin":"manual"}}
+    linked = [("word", "blue_sky", "needs_review"), ("name","雲","needs_review"),
+              ("relation","別","needs_review"), ("name","空","needs_review")]
+    current = projection._current_readings(readings, linked)
+    assert current["Blue Sky"] == current["雲"] == dict(held, status="needs_review")
+    assert current["別"] == held and current["空"] == readings["空"]
+    assert readings["Blue Sky"] == held
+    assert projection._current_readings(readings, []) == readings
+
+
+def test_review_is_not_waiting_for_a_request():
+    from backend.app.routes.daily import _progress_item
+    x = dict(stages={"source_translation":"awaiting_budget","translation":"awaiting_budget"},
+             source_pending=["u","v"], local_pending=["w"])
+    result = _progress_item(x, {"u":"needs_review","v":"needs_context","w":"needs_review"})
+    assert result == {"stages":{"source_translation":"needs_review","translation":"needs_review"}}
+    assert _progress_item(x, {"u":"needs_review","v":"awaiting_budget"})["stages"] == x["stages"]
+    assert _progress_item(x, {"u":"needs_review"})["stages"] == x["stages"]
+    assert _progress_item(x, {"u":"needs_context","v":"needs_context"})["stages"]["source_translation"] == "needs_context"
+    retry = dict(x, stages={"source_translation":"retry"})
+    assert _progress_item(retry, {"u":"needs_review","v":"needs_review"})["stages"] == retry["stages"]
+
+
 def test_explicit_daily_work_is_not_a_bare_name():
     from backend.app.services import source_assertion_search_service as search
     for value in ("薄雪（夜空）", "薄雪_(夜空)", "薄雪 (夜空)"):

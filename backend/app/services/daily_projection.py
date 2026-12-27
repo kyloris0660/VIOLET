@@ -172,13 +172,27 @@ def filtered_ids(db, terms, provider, role=None, *, tags=False):
         " WHERE s.term=ANY(:keys) AND s.kind=ANY(:kinds)",keys=list(values),kinds=kinds).scalars())
 
 
+def _current_readings(readings, linked):
+    # A rejected or uncertain response does not republish the source page.
+    # Overlay its status only for this page's own references. Never change a label.
+    from .daily_local import canonical
+    review = {(kind, raw) for kind, raw, status in linked if status == "needs_review"}
+    return {raw: (dict(info, status="needs_review")
+                  if info.get("status") == "awaiting_budget" and
+                  (("name", raw) in review or ("word", canonical(raw)) in review) else info)
+            for raw, info in readings.items()}
+
+
 def details(db, media_id):
     if not installed(db):
         return []
     result = {}
+    pending = {}
     for rec in sql(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence,
+                         i.facts->'source_terms_pending' pending,
                          i.facts->'readings' readings,i.revision,i.updated """ +
                    visible_sql() + " WHERE s.media_id=:m ORDER BY i.work,i.page,s.kind,s.term", m=media_id).mappings():
+        pending[rec["version"]] = rec["pending"] or []
         x = result.setdefault(rec["version"], {"work": rec["work"], "page": rec["page"],
                                                 "provider": "Pixiv", "terms": [], "readings":rec["readings"] or {},
                                                 "edit":digest([rec["version"],rec["revision"],rec["updated"]])})
@@ -186,6 +200,13 @@ def details(db, media_id):
             x["terms"].append({"kind": rec["kind"], "label": rec["label"],
                                "origin": rec["evidence"]["origin"],
                                "original": rec["evidence"].get("original")})
+    keys = {k for refs in pending.values() for k in refs}
+    if keys:
+        linked = {k: (kind, raw, status) for k, kind, raw, status in sql(db, """
+            SELECT cache_key,kind,original,status FROM violet_daily_term
+            WHERE cache_key=ANY(:keys) AND kind IN ('word','name') AND status='needs_review'""", keys=list(keys))}
+        for version, page in result.items():
+            page["readings"] = _current_readings(page["readings"], [linked[k] for k in pending[version] if k in linked])
     return list(result.values())
 
 
