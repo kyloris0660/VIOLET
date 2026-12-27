@@ -70,12 +70,25 @@ def cost(model, usage):
     n, m = usage["input_tokens"], usage["output_tokens"]
     details = usage["input_tokens_details"]
     c = details["cached_tokens"]
-    a, b = details.get("cache_write_30m_tokens", 0), details.get("cache_write_12h_tokens", 0)
+    if "cache_write_tokens_details" in details or "cache_write_tokens" in details:
+        # Current Responses receipts partition billed writes by lifetime. Never
+        # charge a second time for the total or accept mismatched partitions.
+        ttl = details.get("cache_write_tokens_details")
+        total = details.get("cache_write_tokens")
+        if (type(total) is not int or not isinstance(ttl, dict)
+                or set(ttl) != {"ttl_30m_tokens", "ttl_12h_tokens"}
+                or "cache_write_30m_tokens" in details or "cache_write_12h_tokens" in details
+                or any(type(v) is not int for v in ttl.values()) or sum(ttl.values()) != total):
+            raise BillingBlocked("unknown_cost")
+        a, b = ttl["ttl_30m_tokens"], ttl["ttl_12h_tokens"]
+    else:
+        a, b = details.get("cache_write_30m_tokens", 0), details.get("cache_write_12h_tokens", 0)
     reasoning = usage["output_tokens_details"].get("reasoning_tokens", 0)
     if (any(type(v) != int or v < 0 for v in (n, m, c, a, b, reasoning))
             or c+a+b > n or reasoning > m or n > IN or m > OUT or usage.get("total_tokens") != n+m
             or any(v for k, v in details.items() if k not in
-                   ("cached_tokens", "cache_write_30m_tokens", "cache_write_12h_tokens"))
+                   ("cached_tokens", "cache_write_30m_tokens", "cache_write_12h_tokens",
+                    "cache_write_tokens", "cache_write_tokens_details"))
             or any(v for k, v in usage["output_tokens_details"].items() if k != "reasoning_tokens")):
         raise BillingBlocked("unknown_cost")
     return ((n-c-a-b)*inp + c*hit + a*short + b*long + m*out + 999)//1000

@@ -15,6 +15,24 @@ from scripts.phase_contracts import ContractRepositoryContext, check_phase_contr
 from scripts.phase_contracts.daily import GATES_275
 
 
+def test_responses_usage_cache_lifetimes_must_reconcile():
+    usage = dict(input_tokens=252, output_tokens=125, total_tokens=377,
+                 input_tokens_details=dict(cached_tokens=0, cache_write_tokens=0,
+                     cache_write_tokens_details=dict(ttl_30m_tokens=0, ttl_12h_tokens=0)),
+                 output_tokens_details=dict(reasoning_tokens=0))
+    assert cost.cost("gpt-6-luna", usage) == 88
+    details = dict(cached_tokens=4000, cache_write_tokens=7000,
+                   cache_write_tokens_details=dict(ttl_30m_tokens=3000, ttl_12h_tokens=4000))
+    usage.update(input_tokens=12000, output_tokens=0, total_tokens=12000, input_tokens_details=details)
+    assert cost.cost("gpt-6-luna", usage) == 1515
+    for bad in (dict(cache_write_tokens=0), dict(cache_write_30m_tokens=3000),
+                dict(cache_write_tokens_details={"ttl_30m_tokens": 7000}),
+                dict(cache_write_tokens_details={"ttl_30m_tokens": False, "ttl_12h_tokens": 7000}),
+                dict(cached_tokens=5001), dict(extra_fee=1)):
+        with pytest.raises(cost.BillingBlocked):
+            cost.cost("gpt-6-luna", dict(usage, input_tokens_details={**details, **bad}))
+
+
 def test_currency_gate_uses_project_windows_only():
     t=datetime(2026,12,5,12,tzinfo=timezone.utc)
     book=dict(project="VIOLET",limit=cost.LIMIT,unit="micro-USD",rate_digest=cost.digest(cost.RATES),
