@@ -5,7 +5,7 @@
 ## 本轮
 
 - A3-DAILY-LIBRARY · V27.4 · 续修 #155，保留 c217727 回退点
-- 状态为 A3_V274_MANAGED_TRIAL。
+- 状态为 A3_V274_REVIEW。
 - 分支为 codex/a3-daily-library。
 - PR #152 已合并，保留导入恢复机制。
 - PR #154 合并后从 48305a09d6dcb128bf2667f0480a41d69ed63a3a 起步。
