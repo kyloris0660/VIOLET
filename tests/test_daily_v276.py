@@ -48,6 +48,45 @@ def test_history_has_no_live_requirement_and_no_borrowed_pages():
     assert lib.claims(media(filename=w+"_p1.jpg",records=[record]),{})[1][w,1]["state"]=="pending"
     assert lib.claims(media(source=link,filename="22345678_p1.png"),{})[1][w,-1]["state"]=="conflict"
 
+def test_creator_export_needs_an_independent_author_and_actual_page():
+    key=("12345678",2)
+    name="87654321_12345678_p2.jpg"
+    m=media(filename=name)
+    archive={"verified_creators":{"87654321":"fixture"}}
+    assert evidence.prior_for_version(name)[0]=="conflict"
+    assert not lib.claims(m,{})[1]
+    edge=lib.claims(m,archive)[1][key]
+    assert edge["creator"]=="87654321" and edge["state"]=="pending"
+    assert lib.claims(m,dict(archive,holds={key[0]:"old_unavailable"}))[1][key]["state"]=="old_unavailable"
+    assert not lib.claims(media(filename="87654321_12345678.jpg"),archive)[1]
+    assert not lib.claims(media(filename="87654321_87654321_p0.jpg"),archive)[1]
+    dated=media(filename="Alice_87654321_2024_02_29_12345678_p2.png")
+    assert not lib.claims(dated,archive)[1]
+    entry=dict(creator_id="87654321",creator_name="Alice")
+    cached=dict(archive,cache={key[0]:{"2":entry}})
+    verified=lib.claims(dated,cached)[1][key]
+    assert verified["creator"]=="87654321" and verified["state"]=="local"
+    assert lib.claims(media(filename=dated["filename"].lower()),cached)[1][key]==verified | {
+        "origins":[["media",digest(dated["filename"].lower()),"creator_and_page"]]}
+    for bad in ("Bob_87654321_2024_02_29_12345678_p2.png",
+                "Alice_87654321_2025_02_29_12345678_p2.png",
+                "Alice_87654321_2024_02_29_12345678_p3.png"):
+        assert not lib.claims(media(filename=bad),cached)[1]
+    entry["creator_id"]="55555555"
+    assert not lib.claims(dated,cached)[1] and not lib.claims(m,cached)[1]
+
+
+def test_creator_export_never_publishes_a_different_author(monkeypatch):
+    monkeypatch.setattr(lib,"check",lambda *a,**kw:{"width":42,"height":64})
+    page=dict(work_id="12345678",page_index=1,creator_id="55555555")
+    monkeypatch.setattr(lib,"row",lambda *a,**kw:{"metadata":{"1":page}})
+    edge=dict(work="12345678",claim=1,proof={"creator":"87654321"})
+    assert lib.publish(None,{},edge,lambda:True)=="identity_mismatch"
+    m=media(filename="87654321_12345678_p1.jpg",dynamic=[alias("55555555_12345678_p1.jpg")])
+    archive={"verified_creators":{"55555555":"fixture","87654321":"fixture"}}
+    assert lib.claims(m,archive)[1]["12345678",1]["state"]=="conflict"
+
+
 def test_denials_and_old_failure_outrank_cache():
     for status,expected in [("terminal_remote_unavailable","old_unavailable"),("rejected","denied")]:
         record=dict(work="12345678",page=1,status=status)

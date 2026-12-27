@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from . import daily_cloud, daily_local, daily_pixiv
 from .daily import advance, digest, now, pack, row, sql, supplement_installed
-from .daily_evidence import URL, filename
+from .daily_evidence import URL, creator_page, filename
 from .daily_projection import EXTRA, projection
 
 IMAGES = """m.file_type::text IN ('image','gif') AND coalesce(lower(m.mime_type),'')<>'image/heic'
@@ -90,21 +90,18 @@ def claims(m,archive):
         if r.get("bound") or r["status"] in ("accepted","active"):
             linked.add(pair)
     signals=set()
+    creators=defaultdict(set)
     def offer(name,kind,identity):
         if not name or str(name).lower().endswith(".heic"):
             return
         rule,w,p,_=filename(name)
         if not w:
             signals.add(rule)
-            # Export convention uid_work_pN: both numbers must be independently
-            # confirmed as different fields by an existing trusted page.
-            pair=re.fullmatch(r"([1-9][0-9]{5,11})_([1-9][0-9]{5,11})_p([0-9]{1,5})"
-                              r"(?:_1[0-9]{9}\.[0-9]{4,9})?", Path(name).stem,re.I)
+            pair=creator_page(name,archive)
             if not pair:
                 return
-            w,p=pair[2],int(pair[3])
-            if archive.get("cache",{}).get(w,{}).get(str(p),{}).get("creator_id")!=pair[1]:
-                return
+            uid,w,p=pair
+            creators[w,p].add(uid)
             rule="creator_and_page"
         proposals[w,p].add((kind,digest(identity),rule))
 
@@ -150,7 +147,7 @@ def claims(m,archive):
             state="old_unavailable"
         elif w in archive.get("holds",{}):
             state=archive["holds"][w]
-        elif len(primary)>1 and w in primary:
+        elif len(creators[w,p])>1 or (len(primary)>1 and w in primary):
             state="conflict"
         elif linked:
             # A contradictory filename on the same edition is not a new alias.
@@ -159,6 +156,8 @@ def claims(m,archive):
             if also_primary or not separate:
                 state="conflict"
         selected[w,p]={"state":state,"origins":[list(v) for v in sorted(proofs)]}
+        if len(creators[w,p])==1:
+            selected[w,p]["creator"]=next(iter(creators[w,p]))
     if selected:
         kind="candidate"
     elif linked or owned:
@@ -306,6 +305,8 @@ def publish(db,b,edge,active):
     page=work["metadata"].get(str(pg))
     if not page or page["work_id"]!=edge["work"] or page["page_index"]!=pg:
         return "page_mismatch"
+    if edge["proof"].get("creator") and edge["proof"]["creator"]!=page.get("creator_id"):
+        return "identity_mismatch"
     if edge["claim"]==-1 and page.get("page_count")!=1:
         return "page_unknown"
     dims=page.get("dimensions")
@@ -376,9 +377,12 @@ def pick(db,b,c,remote=True):
        ON w.provider='pixiv' AND w.work=e.work
        WHERE e.scope=:s AND NOT e.denied AND e.state=ANY(:due) AND e.available<=clock_timestamp()
          AND (NOT :trial OR e.version=ANY(:probes))
-         AND (:remote OR e.state IN ('local','rebuild','terms_retry') OR w.state='ready')
-       ORDER BY CASE WHEN e.state='local' THEN 0 WHEN w.state='ready' AND e.state<>'rebuild' THEN 1
-                     WHEN e.state='rebuild' THEN 2 ELSE 3 END,e.available,e.media_id DESC LIMIT 1""",
+         AND (:remote OR e.state IN ('local','rebuild','terms_retry')
+                OR (w.state='ready' AND jsonb_exists(w.metadata,greatest(0,e.claim)::text)))
+       ORDER BY CASE WHEN e.state='local' THEN 0
+                     WHEN e.state IN ('rebuild','terms_retry') THEN 3
+                     WHEN w.state='ready' AND jsonb_exists(w.metadata,greatest(0,e.claim)::text) THEN 1
+                     ELSE 2 END,e.available,e.media_id DESC LIMIT 1""",
         s=b["scope"],trial=pilot,probes=c["options"].get("library_probes",[]),due=list(DUE),remote=remote)
 
 

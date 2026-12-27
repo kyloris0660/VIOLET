@@ -25,6 +25,34 @@ def calendar(value):
         return False
 
 
+EXPORT = re.compile(
+    r"(?:(?P<name>[^\W\d_][^\W\d_]{0,63})_)?(?P<uid>[1-9][0-9]{5,11})_"
+    r"(?:(?P<date>20[0-9]{2}_[0-9]{2}_[0-9]{2})_)?"
+    r"(?P<work>[1-9][0-9]{5,11})_p(?P<page>[0-9]{1,5})(?:_1[0-9]{9}\.[0-9]{4,9})?", re.I)
+
+
+def creator_page(name, archive):
+    """Disambiguate an explicit work_page only with independent identity evidence."""
+    m = EXPORT.fullmatch(Path(name).stem)
+    if not m or bool(m["name"]) != bool(m["date"]):
+        return None
+    uid, work, page = m["uid"], m["work"], int(m["page"])
+    if uid == work:
+        return None
+    cached = archive.get("cache", {}).get(work, {})
+    entry = cached.get(str(page))
+    if any(x.get("creator_id") != uid for x in cached.values()):
+        return None
+    if m["date"]:
+        if not calendar(m["date"].replace("_", "") + "000000"):
+            return None
+        if not entry or m["name"].casefold() != (entry.get("creator_name") or "").casefold():
+            return None
+    if not entry and uid not in archive.get("verified_creators", {}):
+        return None
+    return uid, work, page
+
+
 def filename(name):
     """Return proof type, work, explicit page (-1 if metadata must prove single page), hints."""
     raw = Path(str(name or "")).stem
