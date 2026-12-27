@@ -76,3 +76,12 @@ def test_task_specific_delivery_cannot_claim_missing_controls(tmp_path):
         return check_phase_contract("daily_library_v275",{**summary,**options},repository_context=context).passed
     assert valid() and not valid(target_met=True) and not valid(route_approved=True)
     assert not valid(task_sha256="0"*64) and not valid(gates={})
+
+
+def test_sqlalchemy_does_not_interpret_literal_json_as_parameters():
+    import ast
+    from sqlalchemy import text
+    for path in Path(cloud.__file__).parent.glob("daily*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node,ast.Constant) and isinstance(node.value,str) and "::jsonb" in node.value:
+                assert not {"true","false","null"}.intersection(text(node.value).compile().params), path.name

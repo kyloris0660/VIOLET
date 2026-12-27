@@ -150,7 +150,7 @@ def reserve(db, book, task, model, keys, *, binding=None, refs=None, kind=None, 
             raise BillingBlocked("inactive")
         if c["options"].get("paid_probe"):
             # Consume a validation permission in the same transaction as its first request.
-            sql(db,"""UPDATE violet_daily_control SET options=options||'{"paid":false}'::jsonb WHERE id=1""")
+            sql(db,"""UPDATE violet_daily_control SET options=options||jsonb_build_object('paid',false) WHERE id=1""")
     cap = cap or ceiling(model)
     if statement(db, book, at)["remaining"] < cap:
         raise BillingBlocked("month_limit")

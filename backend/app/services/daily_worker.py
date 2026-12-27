@@ -260,7 +260,7 @@ def reconcile_dependencies(db,b):
             AND r.media_id=violet_daily_item.media_id AND r.binding_revision=(facts->>'record_revision')::int
             AND r.status='metadata_complete')""",s=b["scope"])
     sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
-               facts=facts||'{"republish":true}'::jsonb WHERE live AND scope=:s
+               facts=facts||jsonb_build_object('republish',true) WHERE live AND scope=:s
                AND coalesce(facts->>'republish','false')<>'true'
                AND stages->>'source'='ready' AND stages->>'source_translation'='retry'
                AND updated<now()-interval '5 minutes'""", s=b["scope"])
@@ -397,7 +397,7 @@ class Consumer:
                 # Invalid permissions and unknown usage need a new decision. Do not spin on the head.
                 if code in ("key_invalid","permission","request_rejected","unknown_receipt",
                             "unknown_cost","transport","unknown_execution","official_profile"):
-                    sql(db,"""UPDATE violet_daily_control SET options=options||'{"paid":false}'::jsonb
+                    sql(db,"""UPDATE violet_daily_control SET options=options||jsonb_build_object('paid',false)
                         WHERE id=1 AND release=:r AND scope=:s""",r=b["release"],s=b["scope"])
                 self.paid_due=time.monotonic()+getattr(exc,"wait",60)
                 progress(db,paid=code,paid_at=now().isoformat())
