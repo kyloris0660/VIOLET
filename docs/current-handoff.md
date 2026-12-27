@@ -5,7 +5,7 @@
 ## 本轮
 
 - A3-DAILY-LIBRARY · V27.6 · 第 17 版续修 #155，保留 972d9760 回退点
-- 状态为 A3_V276_MANAGED_TRIAL。
+- 状态为 A3_V276_REVIEW。
 - 分支为 codex/a3-daily-library。
 - PR #152 已合并，保留导入恢复机制。
 - PR #154 合并后从 48305a09d6dcb128bf2667f0480a41d69ed63a3a 起步。

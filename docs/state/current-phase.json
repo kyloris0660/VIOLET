@@ -222,7 +222,7 @@
   "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
   "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "A3_V276_MANAGED_TRIAL",
+  "current_status": "A3_V276_REVIEW",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
