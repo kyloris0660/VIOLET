@@ -23,6 +23,12 @@ class Gallery extends BaseGallery {
         if (this.isLoading) return;
 
         this.isLoading = true;
+        this.stopFirstScreen?.();
+        const timing = document.getElementById('v-latency');
+        if (timing) {
+            timing.textContent = '';
+            timing.removeAttribute('title');
+        }
         this.showLoading();
 
         // Clear gallery for new page
@@ -135,25 +141,41 @@ class Gallery extends BaseGallery {
         const rendered = performance.now();
         const renderMs = Math.round(rendered - received);
         // Per-view diagnostics only. No identifiers or query strings are retained.
-        let prior = rendered;
+        let queued = rendered;
         let delayed = 0;
         box.textContent = '';
         box.removeAttribute('title');
         // The grid is usable only once its visible thumbnails are decoded and painted.
+        // The gallery marks a preview loaded after decode and paint. Coalesce
+        // those changes into one frame instead of polling every thumbnail.
+        let frame;
+        const schedule = () => {
+            if (frame == null) {
+                queued = performance.now();
+                frame = requestAnimationFrame(sample);
+            }
+        };
+        const changes = new MutationObserver(schedule);
+        const stop = () => {
+            changes.disconnect();
+            clearTimeout(deadline);
+            if (frame != null) cancelAnimationFrame(frame);
+            window.removeEventListener('resize', schedule);
+            document.removeEventListener('scroll', schedule, true);
+            this.stopFirstScreen = null;
+        };
         const sample = () => {
-            if (!box.isConnected || !grid.isConnected) return;
+            frame = null;
+            if (!box.isConnected || !grid.isConnected) return stop();
             const tick = performance.now();
-            delayed += Math.max(0, tick - prior - 25);
-            prior = tick;
+            delayed += Math.max(0, tick - queued - 25);
             const images = [...grid.querySelectorAll('.gallery-item img')].filter(img => {
                 const rect = img.getBoundingClientRect();
                 return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
             });
             const pending = !images.length || images.some(img => !img.classList.contains('loaded'));
-            if (pending && performance.now() - start < 20000) {
-                setTimeout(sample, 25);
-                return;
-            }
+            if (pending && tick - start < 20000) return;
+            stop();
             const missing = images.filter(img => !img.naturalWidth || img.src.includes('/no-thumbnail')).length;
             const result = pending ? '等候缩略图' : missing ? missing+' 张预览不可用' :
                 '首屏 '+Math.round(performance.now()-start)+' ms';
@@ -163,7 +185,12 @@ class Gallery extends BaseGallery {
             box.title = '列表渲染 '+renderMs+' ms · 等待可见预览 '+Math.round(tick-rendered)+
                 ' ms（含调度延后约 '+Math.round(delayed)+' ms）· 已载入 '+loaded+'/'+images.length;
         };
-        requestAnimationFrame(sample);
+        const deadline = setTimeout(schedule, Math.max(0, 20001 - (rendered-start)));
+        this.stopFirstScreen = stop;
+        changes.observe(grid, {subtree:true, attributes:true, attributeFilter:['class']});
+        window.addEventListener('resize', schedule);
+        document.addEventListener('scroll', schedule, true);
+        schedule();
     }
 
     renderItems(items) {

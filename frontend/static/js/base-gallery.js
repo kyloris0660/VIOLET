@@ -1212,15 +1212,18 @@ class BaseGallery {
             });
         };
 
-        img.onload = () => {
+        const onPreview = () => {
+            img.onload = null;
             if (img.decode) {
                 img.decode().then(markLoaded).catch(markLoaded);
             } else {
                 markLoaded();
             }
         };
+        img.onload = onPreview;
 
         img.onerror = () => {
+            img.onerror = null;
             img.classList.add('loaded');
             img.src = '/static/images/no-thumbnail.png';
             img.alt = '缩略图不可用';
@@ -1230,7 +1233,7 @@ class BaseGallery {
         img.src = `/api/media/${media.id}/thumbnail`;
 
         if (img.complete && img.naturalWidth > 0) {
-            markLoaded();
+            onPreview();
         }
 
         // Link

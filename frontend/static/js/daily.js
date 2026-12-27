@@ -28,6 +28,8 @@
         rate_limited:'来源限流', provider_response:'待核实响应', transport:'网络暂不可用', cooldown:'等待请求间隔',
         paused:'已暂停', failed:'失败', blocked:'需排查', attention:'需处理', importing:'入库中',
         waiting:'等待新图', complete:'处理完成', scan:'正在检查目录', import:'正在入库', source:'正在核实来源',
+        library:'正在核对图库来源', refresh:'正在更新来源', hydration:'正在核对云端版本',
+        paid:'正在补充译名和关联', starting:'启动中', upgrade:'等待复核',
         local:'正在离线处理', disabled:'自动同步已关闭', root_changed:'目录身份变更', scope_changed:'授权范围已变化',
         sync_busy:'已有任务运行中', space_reserve:'磁盘余量不足', binding_mismatch:'部署信息不一致',
         credential_unavailable:'来源凭据暂不可用', provider_identity:'来源组件待核对', unexpected_route:'来源接口已变化',
@@ -254,14 +256,20 @@
     const requested=new URLSearchParams(location.search).get('kind');
     let kind=filterNames.includes(requested)?requested:'all';
     const offset=Number(new URLSearchParams(location.search).get('start'));
-    let start=Number.isSafeInteger(offset)&&offset>=0&&offset<=1000000&&offset%24===0?offset:0, generation=0, latest=null, busy=false, activeRequest=0, lastList='';
+    let start=Number.isSafeInteger(offset)&&offset>=0&&offset<=1000000&&offset%24===0?offset:0, generation=0, latest=null, busy=false, refreshPending=false, activeRequest=0, lastList='';
     const enableLabels={pause:'暂停',resume:'继续',enable:'启用自动同步',disable:'关闭自动同步'};
     function renderStatus(x) {
         const t=x.totals;
         const running=x.enabled&&!x.paused;
         const bad=x.runtime!=='running' && running;
-        const message=!x.enabled?state.disabled:x.paused?state.paused:bad?label(x.runtime):
-            x.lanes.scan_only?'只检查，未派发':label(x.progress.action||'waiting');
+        const lib=x.library;
+        const action=x.progress.action||'waiting';
+        const waiting=lib?.inflight?'正在核实作品元数据':lib?.unchecked?'等待核对图库':
+            lib?.queued?'图库来源待补录':t.queued?'等待入库':
+            (lib?.held||lib?.review||t.attention||x.progress.scan?.cloud)?'等待新图或补充证据':state.waiting;
+        const message=!x.enabled?state.disabled:x.paused?state.paused:
+            x.runtime==='paused'?'正在恢复同步':bad?label(x.runtime):
+            x.lanes.scan_only?'只检查，未派发':action==='waiting'?waiting:label(action);
         all('[data-daily-brief]').forEach(a=>{
             a.hidden=false;
             a.replaceChildren(el('span','','v-dot'),el('span',message),el('b',t.attention?amount(t.attention)+' 项异常':amount(t.queued)+' 待入库'));
@@ -279,7 +287,8 @@
         const o=x.lanes;
         say('#v-root','日常目录 #'+x.root+(x.active?'':' · 未连接'));
         say('#v-state',message);
-        say('#v-time','上次扫描 '+ago(x.progress.scan_at)+'　·　上次处理 '+ago(x.progress.success));
+        say('#v-time','上次扫描 '+ago(x.progress.scan_at)+'　·　上次日常处理 '+ago(x.progress.success)
+            +(x.progress.library_at?'　·　上次核对来源 '+ago(x.progress.library_at):''));
         const metrics=[['来源版本',t.total,'all'],['本轮新增图片',t.added_round,'round'],['有来源',t.sources,'source'],
             ['可检索',t.searchable,'searchable'],['待补词',t.translating,'translation'],['需处理',t.attention,'attention']];
         const panel=one('#v-metrics');
@@ -294,7 +303,6 @@
             +'　·　来源 '+amount(coverage.sources)+'　·　两者都有 '+amount(coverage.both)
             +'　·　有来源译名 '+amount(coverage.translated)+'　·　原词处理齐 '+amount(coverage.full_names)
             +'　·　适用步骤全齐 '+amount(coverage.complete));
-        const lib=x.library;
         one('#v-library').hidden=!lib;
         if(lib) {
             say('#v-library-counts','全库 Pixiv 核对 '+amount(lib.checked)+' / '+amount(lib.total)
@@ -348,8 +356,15 @@
                 ' 云端暂未读到或身份待核。历史缺口 '+amount(scan.cloud_historical_gap||0)+'，次数已满 '+amount(scan.cloud_exhausted||0)
                 +'，身份待核 '+amount(scan.cloud_identity_review||0)+'。版本变更、原件本机就绪或身份恢复后重新核对。':'')+
             (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
+        const terms=x.terms_by_reason||{};
+        const canProcess=running&&!bad&&o.paid&&x.budget.verified&&x.budget.can_enable;
+        const termText=Object.entries(terms).map(([key,count])=>{
+            const name=key==='awaiting_budget'?(canProcess?'进入派发检查':'等待可用通道'):
+                key==='ready'?'已有结果待应用':label(key);
+            return name+' '+amount(count);
+        }).join(' · ');
         say('#v-bill-message',(x.budget.verified?'按 VIOLET 本地项目账，月限 $200。北京时间与 UTC 取更紧余量。':'本地付费通道未就绪。')+
-            ' '+(o.paid?label(x.budget.reason):'已停用 · '+label(x.budget.reason))+' · '+reasons(x.terms_by_reason||{}));
+            ' '+(o.paid?label(x.budget.reason):'已停用 · '+label(x.budget.reason))+(termText?' · '+termText:''));
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);
         const bill=el('dl');
         facts(bill,[['当月合计',x.budget.verified?usd(x.budget.months.beijing.gross):'未核实'],
@@ -419,7 +434,12 @@
         }else if(retain) all('#v-list .v-row').find(a=>a.dataset.slot===retain)?.focus({preventScroll:true});
     }
     async function refresh(force=false) {
-        if (busy || (!force && document.hidden)) return;
+        if (busy) {
+            // A control change can finish before the previous status request.
+            if (force) refreshPending=true;
+            return;
+        }
+        if (!force && document.hidden) return;
         busy=true;
         try {
             const x=await get('status'+(center?'?more=true':''));
@@ -427,13 +447,20 @@
                 if (center) {say('#v-state','此版本未配置日常同步'); statusMessage('可在管理工具中检查已有的手动同步。');}
                 return;
             }
+            if (refreshPending) return;
             statusMessage('');
             renderStatus(x);
             if(center && !one('#v-list details[open]')) await list();
         } catch {
             statusMessage('暂时无法获取同步状态。请确认服务和登录状态。',true);
             all('[data-daily-brief]').forEach(a=>{a.hidden=false; a.textContent='同步状态未知 →';});
-        } finally {busy=false;}
+        } finally {
+            busy=false;
+            if (refreshPending) {
+                refreshPending=false;
+                refresh(true);
+            }
+        }
     }
     if(center) {
         center.addEventListener('click',async e=>{
