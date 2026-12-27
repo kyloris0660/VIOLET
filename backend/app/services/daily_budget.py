@@ -152,6 +152,8 @@ def reserve(db, book, task, model, keys, *, binding=None, refs=None, kind=None, 
             # Consume a validation permission in the same transaction as its first request.
             sql(db,"""UPDATE violet_daily_control SET options=options||jsonb_build_object('paid',false) WHERE id=1""")
     cap = cap or ceiling(model)
+    if not ceiling(model)-OUT*RATES[model][1]//1000 <= cap <= ceiling(model):
+        raise BillingBlocked("reservation_bounds")
     if statement(db, book, at)["remaining"] < cap:
         raise BillingBlocked("month_limit")
     if not keys or len(set(keys)) != len(keys) or sql(db, """SELECT 1 FROM violet_daily_response
@@ -320,6 +322,8 @@ def dispatch(db, binding, kind, words, model):
     task = digest([POLICY, PROMPT, keys, body, model])
     with client() as http:
         rid = reserve(db, book, task, model, keys, binding=binding, refs=refs, kind=kind,cap=cap)
+        from .daily_load import importing
+        importing()
         t=time.monotonic()
         try:
             res = http.post(OFFICIAL+"/responses", json=body, headers={

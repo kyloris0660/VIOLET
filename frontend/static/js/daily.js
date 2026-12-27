@@ -21,7 +21,7 @@
     const amount = x => Intl.NumberFormat('zh-CN').format(x || 0);
     const state = {
         ready:'可用', new:'新增', duplicate:'已去重', queued:'待入库', pending:'待处理', retry:'等待重试',
-        awaiting_provider:'等待来源通道', awaiting_terms:'待补词', awaiting_budget:'待处理公开词',needs_context:'缺少语境',needs_review:'未采纳',unknown_execution:'结果待核',unknown_cost:'用量待核',month_limit:'本月额度不足，月窗更新后重试',verified:'已收到结果',idle:'暂无可派发词',off:'已停用',transport:'请求中断',key_invalid:'凭据无效',permission:'模型无权限',unknown_receipt:'回执待核', deferred:'暂缓',
+        awaiting_provider:'等待来源通道', awaiting_terms:'待补词', awaiting_budget:'待处理公开词',needs_context:'缺少语境',unknown_execution:'结果待核',unknown_cost:'用量待核',month_limit:'本月额度不足，月窗更新后重试',verified:'已收到结果',idle:'暂无可派发词',off:'已停用',key_invalid:'凭据无效',permission:'模型无权限',unknown_receipt:'回执待核', deferred:'暂缓',
         downstream:'处理中', weak:'线索不足', non_target:'非目标，跳过打标', not_applicable:'无需处理',
         conflict:'线索冲突', remote_unavailable:'远端不可用', private:'无查看权限', exhausted:'已达尝试上限',
         page_mismatch:'页码不符', identity_mismatch:'来源身份不符', authentication:'认证失效',
@@ -41,7 +41,7 @@
         translated:'已有译名',original:'保留原词',withdrawn:'已撤回',reused:'沿用已核关系',cannot_link:'不关联',
         manual:'手动停用',published:'已入库',staged:'已下载并校验',downloading:'正在下载',cancelled:'已取消',
         rolling_limit:'达到 24 小时限额', access_denied:'无读取权限',provider_offline:'等待 iCloud 恢复',
-        cloud_request_failed:'云端读取失败',cloud_properties:'云文件属性异常',record_unavailable:'云端找不到该版本',
+        cloud_request_failed:'云端读取失败',cloud_properties:'云文件属性异常',record_unavailable:'云端找不到该版本',attempts_exhausted:'相同版本已达三次',prior_stage:'旧版暂存待核',jfif_invalid_jpeg:'JPEG 内容校验未通过',
         historical_gap:'历史漏图',unregistered:'未登记图片',changed:'文件换版',restore:'副本缺失',
         manual_hold:'等待复核',needs_review:'需要复核',interrupted:'中断后待续',stage_review:'暂存待核',
         missing_context:'缺少可核语境',source_changed:'来源版本变化', stage_changed:'暂存校验未通过',
@@ -312,7 +312,7 @@
             (cloud.reasons?.record_unavailable?' 云端记录缺失，保留原件和历史记录。原图在本机就绪或出现新版本后将重新核对。':'')+
             (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
         say('#v-bill-message',(x.budget.verified?'按 VIOLET 本地项目账，月限 $200。北京时间与 UTC 取更紧余量。':'本地付费通道未就绪。')+
-            ' '+label(x.budget.reason)+' · '+reasons(x.terms_by_reason||{}));
+            ' '+(o.paid?label(x.budget.reason):'已停用 · '+label(x.budget.reason))+' · '+reasons(x.terms_by_reason||{}));
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);
         const bill=el('dl');
         facts(bill,[['当月合计',x.budget.verified?usd(x.budget.months.beijing.gross):'未核实'],

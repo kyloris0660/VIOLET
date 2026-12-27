@@ -204,7 +204,7 @@ def still_needed(db, gap, b):
 
 
 def reserve(db, b, c, gap, meta, *, lease, folder, cancelled):
-    if not authority(b) or not enabled(c):
+    if not authority(b) or not enabled(c) or c["generation"] < b["hydration"]["generation"]:
         raise PermissionError("no_hydration_authority")
     if not meta.get("synced") or not meta.get("revision") or not 0<meta.get("status",0)<64:
         raise ValueError("provider_unverified")
@@ -370,7 +370,7 @@ def confirm_current(db, b, v):
 
 def publish(db,b,c,stop,active):
     from . import daily_sync as sync
-    if not enabled(c) or not authority(b):
+    if not enabled(c) or not authority(b) or c["generation"] < b["hydration"]["generation"]:
         return False
     groups, probes = admitted(c, b["release"])
     if not (groups or probes):
@@ -519,6 +519,7 @@ class Lane:
                     groups, probes = admitted(c, self.b["release"])
                     staged=row(db,"""SELECT count(*) n FROM violet_daily_gap g JOIN violet_daily_attempt a USING(version)
                         WHERE g.scope=:s AND a.release=:r AND g.state='staged' AND a.status='staged'
+                        AND (g.available<=now() OR g.status IS DISTINCT FROM 'stage_review')
                         AND (g.spec->>'group'=ANY(:groups) OR g.version=ANY(:probes))""",
                         s=self.b["scope"],r=self.b["release"],groups=groups,probes=probes)
                     if staged["n"]>=2:

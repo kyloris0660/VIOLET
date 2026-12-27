@@ -372,6 +372,7 @@ class Consumer:
         self.paid_due = self.refresh_due = 0
         self.paid_thread = None
         self.paid_turn = 0
+        self.paid_wait = 0
         self.receipts = threading.Event()
 
     def infer(self, b, c):
@@ -384,7 +385,6 @@ class Consumer:
                 task["routes"]=budget.routes(b,c)
                 if not task["routes"] or not active():
                     raise budget.BillingBlocked("inactive")
-                daily_load.importing()
                 used=local.consume_missing(db,task,active)
                 if used:
                     self.receipts.set()
@@ -400,6 +400,8 @@ class Consumer:
                     sql(db,"""UPDATE violet_daily_control SET options=options||jsonb_build_object('paid',false)
                         WHERE id=1 AND release=:r AND scope=:s""",r=b["release"],s=b["scope"])
                 self.paid_due=time.monotonic()+getattr(exc,"wait",60)
+                if code=="rate_limited":
+                    self.paid_wait=self.paid_due
                 progress(db,paid=code,paid_at=now().isoformat())
             finally:
                 WAKE.set()
@@ -538,10 +540,14 @@ class Consumer:
                         elif lane=="paid":
                             if self.receipts.is_set():
                                 self.receipts.clear()
-                                local.apply_receipts(db)
-                                local.recheck_terms(db,b["scope"])
+                                try:
+                                    local.apply_receipts(db)
+                                    local.recheck_terms(db,b["scope"])
+                                except Exception:
+                                    self.receipts.set()
+                                    raise
                                 work=True
-                            if (opts.get("paid") and not testing() and time.monotonic()>=self.paid_due
+                            if (opts.get("paid") and not testing() and time.monotonic()>=max(self.paid_due,self.paid_wait)
                                     and not (self.paid_thread and self.paid_thread.is_alive())):
                                 self.paid_thread=threading.Thread(target=self.infer,args=(b,c),
                                     name="violet-text",daemon=True)
