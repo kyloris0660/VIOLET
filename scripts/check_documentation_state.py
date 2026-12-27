@@ -2432,7 +2432,7 @@ def _validate_scv2_px3_state(state: dict[str, Any], *, root: Path) -> None:
 
 A3 = "A3-DAILY-LIBRARY"
 A3_BASE = "48305a09d6dcb128bf2667f0480a41d69ed63a3a"
-A3_DIGEST = "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3"
+A3_DIGEST = "52af27f6161b8c85f3b81cbbcf77898a886f09e906a33ba480e92bdbe174addc"
 
 
 def daily_state(root: Path, checkpoint: str) -> dict:
@@ -2445,11 +2445,11 @@ def daily_state(root: Path, checkpoint: str) -> dict:
         "branch": "codex/a3-daily-library",
         "accepted_mainline_base": A3_BASE,
         "previous_phase_pr_number": 154,
-        "current_status": "A3_V275_" + checkpoint,
+        "current_status": "A3_V276_" + checkpoint,
         "updated_at": "2026-12-27",
-        "continuation_of": "7b13d3480723b8c5c1f1edf79cb3cedc1aa8bf92",
-        "private_site_version": 14,
-        "rollback_release": "1bd61ec73616778ac35a8421b6bfee88d66d3732",
+        "continuation_of": "02dfe753c2ac4724bea064e6b79de58f7b5f6bbc",
+        "private_site_version": 17,
+        "rollback_release": "972d9760fc9b677dbde7505c0cceeb1bd98f8d02",
         "execution_plan_sha256": A3_DIGEST,
         "execution_window": {"agent_max_minutes": 240, "handoff_minutes": 15,
                              "pause": "confirmed_openai_transport_until_owner_resume"},
@@ -2462,7 +2462,8 @@ def daily_state(root: Path, checkpoint: str) -> dict:
             "daily_formats": {"jfif": "verified_jpeg", "heic": "count_only"},
             "project_usd": {"estimated_review_above": 100, "month": 200, "windows": ["beijing","utc"]},
             "production": "managed_after_rehearsal",
-            "additive_migration": False,
+            "additive_migration": "source_survey_edge_support_only",
+            "existing_source_review": "all_library_images_incremental_known_works_only",
             "import_copy": "small_batch_then_verified_paths",
             "bounded_existing_downstream": "linked_only",
             "provider_network": "known_pixiv_metadata",
@@ -2484,7 +2485,7 @@ def daily_handoff(state: dict) -> str:
 
 ## 本轮
 
-- {state['phase_id']} · V27.5 · 第 14 版续修 #155，保留 1bd61ec 回退点
+- {state['phase_id']} · V27.6 · 第 17 版续修 #155，保留 972d9760 回退点
 - 状态为 {state['current_status']}。
 - 分支为 {state['branch']}。
 - PR #152 已合并，保留导入恢复机制。
@@ -2496,7 +2497,7 @@ def daily_handoff(state: dict) -> str:
 
 - 日常根的新文件落稳后先出现缩略图。
 - 分类后按目标策略离线打标。
-- 作品和页按来源版本独立关联。
+- 全库按 Media.id 及各自来源版本核对，无日常行的历史图用独立来源边增补。
 - 中文、原词与作者组合检索，详情展示依据。
 - 进度按入库、离线、来源、译名和可搜分开。
 - 自动开关、暂停和手动补救共存。
@@ -2571,7 +2572,7 @@ def _validate_source_fixes(state: dict[str, Any], root: Path) -> None:
 
 def validate_state(state: dict[str, Any], *, root: Path = ROOT) -> None:
     if state.get("phase_id") == A3:
-        expected = daily_state(root, str(state.get("current_status")).removeprefix("A3_V275_"))
+        expected = daily_state(root, str(state.get("current_status")).removeprefix("A3_V276_"))
         if json.dumps(state, sort_keys=True) != json.dumps(expected, sort_keys=True):
             raise DocumentationStateError("daily_forbidden_state_drift")
         if any(not (root / item["path"]).is_file() for item in expected["durable_links"]):

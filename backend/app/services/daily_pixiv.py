@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from ..models import SourceMetadataRecord
-from .daily import advance, change, current, digest, now, prior_for_version, row, sql, pack
+from .daily import advance, change, current, digest, now, prior_for_version, row, sql, pack, supplement_installed
 from .daily_gallery import ChannelError, Gallery
 from .daily_projection import clean_page, conflicts, publish
 from . import pixiv_metadata_ingestion_service as px
@@ -70,12 +70,23 @@ def evidence(db, work, pages, *, origin, audit, expected=None):
             array_agg(DISTINCT facts->>'work_revision') FROM violet_daily_item
             WHERE live AND work=:w AND revision IS NOT NULL GROUP BY page""",w=work)
             if str(k) in pages}
+        if supplement_installed(db):
+            for k, rev in sql(db, """SELECT DISTINCT page,facts->>'work_revision' FROM violet_source_edge
+                    WHERE work=:w AND revision IS NOT NULL AND NOT denied""",w=work):
+                if str(k) in pages and rev and rev not in audit["serving"].setdefault(str(k),[]):
+                    audit["serving"][str(k)].append(rev)
     revision = digest([origin, expected, pages, now()])
     sql(db, """INSERT INTO violet_daily_work(provider,work,state,revision,metadata,audit)
            VALUES('pixiv',:w,'ready',:rev,CAST(:d AS jsonb),CAST(:a AS jsonb))
            ON CONFLICT(provider,work) DO UPDATE SET state='ready', revision=excluded.revision,
            metadata=excluded.metadata, audit=excluded.audit, updated=now(),next_try=NULL""",
         w=work, rev=revision, d=pack(pages), a=pack({**audit, "origin": origin}))
+    if supplement_installed(db):
+        sql(db,"""UPDATE violet_source_edge SET state=CASE WHEN page=ANY(:gone) THEN 'page_mismatch'
+              ELSE 'rebuild' END,available=now(), updated=clock_timestamp()
+              WHERE work=:w AND NOT denied AND state IN ('ready','terms_retry','page_mismatch','awaiting_provider')
+              AND (revision IS NOT NULL OR jsonb_exists(CAST(:pages AS jsonb),greatest(0,claim)::text))""",
+            gone=revoked,w=work,pages=pack(pages))
     if before and before["revision"]:
         sql(db,"""UPDATE violet_daily_item SET state='downstream', available=now(),
             facts=(facts-'source_next')||jsonb_build_object('republish',true), updated=clock_timestamp()
@@ -89,7 +100,7 @@ def evidence(db, work, pages, *, origin, audit, expected=None):
     return revision
 
 
-def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
+def fetch_for_item(db, v, channel, is_active, history, *, refresh=False, archive=None):
     work = v["work"]
     if not work:
         return v["stages"]["source"]
@@ -102,18 +113,39 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
             or conflicts(db, v["media_id"], work, v["page"])
             or prior_for_version(v["relative_path"])[:3] != ("pending", work, v["page"])):
         return "conflict"
+    return fetch_work(db,v,channel,is_active,history,refresh=refresh,archive=archive)
+
+
+def fetch_work(db, v, channel, is_active, history, *, refresh=False, archive=None, authorize=None):
+    """One work ledger, cooldown and single in-flight claim for both owners."""
+    work = v["work"]
     info = row(db, "SELECT * FROM violet_daily_work WHERE provider='pixiv' AND work=:w", w=work)
-    page = str(v["page"])
+    page = str(max(0,v["page"]))
     if info and info["state"] == "ready" and not refresh:
         if page in info["metadata"]:
             return "ready"
         if any(p.get("page_count") and int(page)>=p["page_count"] for p in info["metadata"].values()):
             return "page_mismatch"
-    if not info and not refresh:
-        cached = compatible_pages(db, work)
+    if not refresh and (not info or info["state"]=="ready"):
+        prior = (info or {}).get("metadata",{})
+        archived = (archive or {}).get("cache",{}).get(work,{})
+        local = compatible_pages(db, work)
+        if len({p["creator_id"] for group in (prior,local,archived) for p in group.values()})>1:
+            return "conflict"
+        cached = {**archived, **local, **prior}
         if page in cached:
-            evidence(db, work, cached, origin="local", audit={"cache_hit": True})
+            if not is_active() or (authorize is not None and not authorize()):
+                db.rollback()
+                return "paused"
+            evidence(db, work, cached, origin="local", audit={"cache_hit": True, "archive":page in archived},
+                     expected=(info or {}).get("revision"))
             return "ready"
+        if any(p.get("page_count") and int(page)>=p["page_count"] for p in cached.values()):
+            return "page_mismatch"
+        if work in (archive or {}).get("holds",{}):
+            return "remote_unavailable"
+        if info and info["audit"].get("last_request") in ("private","remote_unavailable","identity_mismatch"):
+            return info["audit"]["last_request"]
     if info and info["state"] in ("private", "remote_unavailable", "identity_mismatch", "conflict",
                                   "exhausted", "page_mismatch"):
         return info["state"]
@@ -124,12 +156,12 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
     if not is_active():
         return "paused"
     sql(db, "SELECT pg_advisory_xact_lock(27242604)")
-    allowed = row(db, """SELECT i.record_id FROM violet_daily_item i JOIN violet_daily_control c
+    allowed = authorize() if authorize is not None else row(db, """SELECT i.record_id FROM violet_daily_item i JOIN violet_daily_control c
         ON c.id=1 AND c.scope=i.scope AND c.enabled AND NOT c.paused
         JOIN blombooru_source_metadata_records r ON r.id=i.record_id AND r.media_id=i.media_id
         AND r.binding_revision=(i.facts->>'record_revision')::int
         WHERE i.live AND i.version=:v AND i.work=:w AND i.record_id=:rid FOR UPDATE OF i""",
-        v=v["version"], w=work, rid=v["record_id"])
+        v=v["version"], w=work, rid=v.get("record_id"))
     if not allowed:
         db.rollback()
         return "paused"
@@ -154,7 +186,7 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
     audit["last_request"] = "inflight"
     if refresh:
         audit["refresh_at"] = now().isoformat()
-    event = {"refresh":refresh, "at":now().isoformat(), "number":count+1, "version":v["version"], "record":v["record_id"]}
+    event = {"refresh":refresh, "at":now().isoformat(), "number":count+1, "version":v["version"], "record":v.get("record_id"),"owner":"library" if authorize else "daily"}
     audit.setdefault("attempts", []).append(event)
     sql(db, """INSERT INTO violet_daily_work(provider,work,state,attempts,next_try,audit)
         VALUES('pixiv',:w,'inflight',:n,now()+interval '15 minutes',CAST(:a AS jsonb))
@@ -166,7 +198,7 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
     state, delay, pages = "transport", 180, None
     def allowed_now():
         try:
-            return is_active()
+            return is_active() and (authorize is None or authorize())
         finally:
             # No database transaction spans an HTTP request or the rate wait.
             db.rollback()
@@ -204,7 +236,8 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
         evidence(db, work, pages, origin=channel.origin, audit=audit,
                  expected=old["revision"] if old else None)
         return "ready" if page in pages else "page_mismatch"
-    invalid = state in ("identity_mismatch","private","remote_unavailable","conflict")
+    invalid = state in ("identity_mismatch","private","remote_unavailable","conflict") and not (
+        old and old["state"]=="ready" and old["revision"])
     if invalid and old and old["revision"]:
         sql(db,"""UPDATE violet_daily_item SET state='attention',reason=:s,updated=clock_timestamp(),
             stages=stages||CAST(:data AS jsonb),facts=facts-'republish'
@@ -218,10 +251,10 @@ def fetch_for_item(db, v, channel, is_active, history, *, refresh=False):
     return state
 
 
-def process(db, version, channel, is_active, history, *, refresh=False):
+def process(db, version, channel, is_active, history, *, refresh=False, archive=None):
     item = current(db, version)
     try:
-        state = fetch_for_item(db, item, channel, is_active, history, refresh=refresh)
+        state = fetch_for_item(db, item, channel, is_active, history, refresh=refresh, archive=archive)
     except ChannelError as exc:
         state = exc.reason
     if state == "ready":
@@ -249,7 +282,7 @@ def process(db, version, channel, is_active, history, *, refresh=False):
         change(db, version, stages={"source_translation":"awaiting_budget" if missing else "ready"},
                facts={"source_terms_pending":missing, "source_next":None})
         publish(db, version, translations=translations, decisions=decisions)
-    elif refresh and state not in ("identity_mismatch","private","remote_unavailable","conflict"):
+    elif refresh and item["revision"]:
         change(db, version, facts={"refresh":state})
         db.commit()
     else:

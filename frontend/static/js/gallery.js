@@ -132,9 +132,19 @@ class Gallery extends BaseGallery {
         if (!box || this.currentPage !== 1) return;
         const grid = this.elements.grid;
         const requestMs = Math.round(received - start);
+        const rendered = performance.now();
+        const renderMs = Math.round(rendered - received);
+        // Per-view diagnostics only. No identifiers or query strings are retained.
+        let prior = rendered;
+        let delayed = 0;
+        box.textContent = '';
+        box.removeAttribute('title');
         // The grid is usable only once its visible thumbnails are decoded and painted.
         const sample = () => {
             if (!box.isConnected || !grid.isConnected) return;
+            const tick = performance.now();
+            delayed += Math.max(0, tick - prior - 25);
+            prior = tick;
             const images = [...grid.querySelectorAll('.gallery-item img')].filter(img => {
                 const rect = img.getBoundingClientRect();
                 return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
@@ -148,6 +158,10 @@ class Gallery extends BaseGallery {
             const result = pending ? '等候缩略图' : missing ? missing+' 张预览不可用' :
                 '首屏 '+Math.round(performance.now()-start)+' ms';
             box.textContent = '请求 '+requestMs+' ms · '+result;
+            const loaded = images.filter(img => img.complete && img.naturalWidth > 0 &&
+                img.classList.contains('loaded') && !img.src.includes('/no-thumbnail')).length;
+            box.title = '列表渲染 '+renderMs+' ms · 等待可见预览 '+Math.round(tick-rendered)+
+                ' ms（含调度延后约 '+Math.round(delayed)+' ms）· 已载入 '+loaded+'/'+images.length;
         };
         requestAnimationFrame(sample);
     }

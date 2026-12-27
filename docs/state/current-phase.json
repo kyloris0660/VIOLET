@@ -222,7 +222,7 @@
   "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
   "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "A3_V275_REVIEW",
+  "current_status": "A3_V276_MANAGED_TRIAL",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
@@ -232,7 +232,7 @@
   },
   "authorities": {
     "production": "managed_after_rehearsal",
-    "additive_migration": false,
+    "additive_migration": "source_survey_edge_support_only",
     "source_read": "one_registered_root_ready_and_managed_hydration",
     "import_copy": "small_batch_then_verified_paths",
     "bounded_existing_downstream": "linked_only",
@@ -267,7 +267,8 @@
         "beijing",
         "utc"
       ]
-    }
+    },
+    "existing_source_review": "all_library_images_incremental_known_works_only"
   },
   "durable_links": [
     {
@@ -300,10 +301,10 @@
     }
   ],
   "updated_at": "2026-12-27",
-  "continuation_of": "7b13d3480723b8c5c1f1edf79cb3cedc1aa8bf92",
-  "private_site_version": 14,
-  "rollback_release": "1bd61ec73616778ac35a8421b6bfee88d66d3732",
-  "execution_plan_sha256": "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3",
+  "continuation_of": "02dfe753c2ac4724bea064e6b79de58f7b5f6bbc",
+  "private_site_version": 17,
+  "rollback_release": "972d9760fc9b677dbde7505c0cceeb1bd98f8d02",
+  "execution_plan_sha256": "52af27f6161b8c85f3b81cbbcf77898a886f09e906a33ba480e92bdbe174addc",
   "execution_window": {
     "agent_max_minutes": 240,
     "handoff_minutes": 15,

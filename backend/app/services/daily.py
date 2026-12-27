@@ -2,13 +2,11 @@
 import hashlib
 import json
 import os
-import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 from sqlalchemy import text
 
-from .pixiv_filename_prior_service import distinct_work_pages, parse_approved_fields
+from .daily_evidence import prior_for_version
 
 POLICY = "daily-v272.1"
 TABLES = ("control", "item", "work", "term", "support", "expense")
@@ -44,27 +42,20 @@ def installed(db):
     return db.info["daily_schema"]
 
 
+def supplement_installed(db):
+    if not installed(db):
+        return False
+    if "source_schema" not in db.info:
+        db.info["source_schema"] = sql(db, """SELECT to_regclass('public.violet_source_edge') IS NOT NULL
+            AND to_regclass('public.violet_source_support') IS NOT NULL
+            AND to_regclass('public.violet_source_survey') IS NOT NULL""").scalar_one()
+    return db.info["source_schema"]
+
+
 def advance(db):
     result = sql(db, "UPDATE blombooru_source_binding_cache_epoch SET revision=revision+1 WHERE id=1")
     if result.rowcount != 1:
         raise RuntimeError("source_epoch_missing")
-
-
-def prior_for_version(name):
-    """Ignore only the bridge's terminal hash fields, never arbitrary conflicting ids."""
-    stem = re.sub(r"(?:_{2,}[wv]_[a-f0-9]{16})+$", "", Path(name).stem, flags=re.I)
-    hints = parse_approved_fields((("filename", stem),))
-    pairs = distinct_work_pages(hints)
-    if not pairs:
-        return "not_applicable", None, None, hints
-    if len(pairs) != 1:
-        return "conflict", None, None, hints
-    work, page = pairs[0]
-    strong = re.search(r"(?<![a-zA-Z0-9])([1-9][0-9]{6,11})[_-]p([0-9]{1,5})(?![a-zA-Z0-9])", stem, re.I)
-    if not ((strong and (strong[1], int(strong[2])) == pairs[0]) or
-            re.fullmatch(r"(?:pixiv[ _-]+)?[1-9][0-9]{6,12}", stem, re.I)):
-        return "weak", None, None, hints
-    return "pending", work, page, hints
 
 
 # A candidate is addressable only by its exact internal version. All public
@@ -100,4 +91,4 @@ def change(db, version, *, stages=None, facts=None, **fields):
 
 
 def app_origin():
-    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v275"
+    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v276"

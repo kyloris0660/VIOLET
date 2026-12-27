@@ -358,6 +358,12 @@ def dispatch(db, binding, kind, words, model):
                     status=data.get("status"),usage=data.get("usage"),out_max=body["max_output_tokens"])),id=rid)
             db.commit()
             return rid, settle(db,rid,model,data,receipt)
+        except (httpx.ConnectTimeout, httpx.ConnectError, httpx.PoolTimeout):
+            # No application request was sent. Release only this reservation
+            # and keep the original key and batch available after backoff.
+            db.rollback()
+            declined(db,rid,"not_sent")
+            raise BillingBlocked("transport") from None
         except Exception as exc:
             db.rollback()
             unknown(db,rid)

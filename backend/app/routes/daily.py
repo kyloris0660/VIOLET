@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from ..auth import get_current_admin_user, require_admin_mode
 from ..database import get_db
-from ..services import daily_worker as worker
+from ..services import daily_worker as worker, daily_library as library
 from ..services.daily import change, current, installed, now, pack, row, sql, digest
 from ..services import daily_cloud as cloud, daily_budget as billing
-from ..services.daily_projection import details, visible_sql
+from ..services.daily_projection import details, incidence
 from ..services.daily_budget import LIMIT, statement, BillingBlocked
 
 router = APIRouter(prefix="/api/daily", tags=["daily"], dependencies=[Depends(get_current_admin_user)])
@@ -23,7 +23,7 @@ PREDICATES = {
     "searchable":"""i.media_id IS NOT NULL AND (i.stages->>'source'='ready' OR
         (coalesce((i.facts->>'tags')::int,0)>0 AND i.stages->>'local'='ready'))""",
     "pending":"i.state IN ('queued','importing','downstream','retry')",
-    "round":"i.facts->>'origin'='v275' AND i.stages->>'import'='new'",
+    "round":"i.facts->>'origin'='v276' AND i.stages->>'import'='new'",
     "translation":"i.state IN ('awaiting_terms','needs_evidence')",
     "attention":"""(i.state IN ('attention','deferred','retry') OR i.stages->>'local'=ANY(:bad)
             OR i.stages->>'source'=ANY(:bad))""",
@@ -46,7 +46,7 @@ def view(db,c):
         count(*) FILTER(WHERE """+PREDICATES["searchable"]+""") searchable,
         count(*) FILTER(WHERE i.state='complete') complete,
         count(*) FILTER(WHERE i.state IN ('awaiting_terms','needs_evidence')) translating,
-        count(DISTINCT i.media_id) FILTER(WHERE i.facts->>'origin'='v275' AND i.stages->>'import'='new') added_round,
+        count(DISTINCT i.media_id) FILTER(WHERE i.facts->>'origin'='v276' AND i.stages->>'import'='new') added_round,
         count(DISTINCT i.media_id) pictures,
         count(*) FILTER(WHERE i.state IN ('queued','importing','retry')) queued,
         count(*) FILTER(WHERE """+PREDICATES["attention"]+""") attention,
@@ -92,17 +92,19 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
         return {"installed":False}
     result=view(db,c)
     if more:
+        result["library"]=library.summary(db,c)
+        source_rows=incidence(db,"""SELECT s.media_id,s.kind,i.facts->>'source_complete' ready """,
+                                " WHERE i.scope=:s")
         result["coverage"]=dict(row(db,"""WITH support AS (
-           SELECT s.version,bool_or(s.kind='translation') translated """+visible_sql()+"""
-           WHERE i.scope=:s GROUP BY s.version), per_image AS (
-           SELECT i.media_id, bool_or(i.facts->>'origin'='v275' AND i.stages->>'import'='new') fresh,
-             bool_or(s.version IS NOT NULL) src, bool_or(coalesce(s.translated,false)) named,
+           SELECT media_id,bool_or(kind='translation') translated,bool_and(coalesce(ready='true',false)) all_names
+           FROM ("""+source_rows+""") x GROUP BY media_id), per_image AS (
+           SELECT i.media_id, bool_or(i.facts->>'origin'='v276' AND i.stages->>'import'='new') fresh,
+             bool_or(s.media_id IS NOT NULL) src, bool_or(coalesce(s.translated,false)) named,
              bool_or(coalesce(s.translated,false) OR
                 (i.stages->>'local'='ready' AND coalesce((i.facts->>'translated')::int,0)>0)) zh,
-             bool_and(coalesce(i.facts->>'source_complete'='true',false))
-                FILTER(WHERE s.version IS NOT NULL) full_names,
+             bool_and(s.all_names) full_names,
              bool_and(i.state='complete') done
-           FROM violet_daily_item i LEFT JOIN support s ON s.version=i.version
+           FROM violet_daily_item i LEFT JOIN support s ON s.media_id=i.media_id
            WHERE i.scope=:s AND i.live AND i.media_id IS NOT NULL GROUP BY i.media_id)
            SELECT count(*) FILTER(WHERE fresh) added, count(*) FILTER(WHERE fresh AND src) sources,
              count(*) FILTER(WHERE fresh AND zh) chinese,count(*) FILTER(WHERE fresh AND src AND zh) both,
@@ -138,18 +140,17 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
         except (BillingBlocked,ValueError,OSError,KeyError):
             pass
         result["budget"]["states"]=dict(sql(db,"""SELECT state,count(*) FROM violet_daily_response GROUP BY 1""").all())
+        additional=""" UNION SELECT jsonb_array_elements_text(facts->'source_terms_pending') k
+            FROM violet_source_edge WHERE scope=:s AND state='ready' AND NOT denied
+        """ if result["library"] else ""
         result["terms_by_reason"]=dict(sql(db,"""WITH needed AS (SELECT DISTINCT jsonb_array_elements_text(
             coalesce(facts->'local_terms_pending','[]'::jsonb)||coalesce(facts->'source_terms_pending','[]'::jsonb)) k
-            FROM violet_daily_item WHERE scope=:s AND live)
+            FROM violet_daily_item WHERE scope=:s AND live """+additional+""")
             SELECT CASE WHEN status='awaiting_budget' AND available>now() THEN 'deferred'
                         WHEN status='awaiting_budget' AND kind='relation' AND NOT (provenance->'context' ? 'other')
                         THEN 'needs_context' ELSE status END,count(*)
             FROM violet_daily_term t JOIN needed ON k=t.cache_key GROUP BY 1""",s=c["scope"]).all())
-        result["terms"]=sql(db,"""SELECT count(DISTINCT k) FROM violet_daily_item i
-            CROSS JOIN LATERAL jsonb_array_elements_text(
-              coalesce(i.facts->'local_terms_pending','[]'::jsonb)||coalesce(i.facts->'source_terms_pending','[]'::jsonb)) k
-            JOIN violet_daily_term t ON t.cache_key=k.value AND t.status<>'ready'
-            WHERE i.scope=:s AND i.live""",s=c["scope"]).scalar()
+        result["terms"]=sum(n for k,n in result["terms_by_reason"].items() if k!="ready")
     return result
 
 
@@ -203,7 +204,12 @@ def provenance(media_id:int,response:Response,db: Session=Depends(get_db)):
         facts->>'wd_reuse' AS reused, facts->>'class_source' AS class_source,
         facts->'graph' AS graph,state,reason FROM violet_daily_item
         WHERE scope=:s AND media_id=:m AND live ORDER BY first_seen""",s=c["scope"],m=media_id).mappings().all()
-    return {"items":_progress_items(db, rows),"sources":details(db,media_id) if rows else []}
+    rejected=[]
+    if library.supplement_installed(db):
+        rejected=[dict(work=i["work"],page=i["page"] if i["page"] is not None else i["claim"],edit=digest([i["version"],i["revision"],i["updated"]]))
+            for i in sql(db,"""SELECT version,revision,updated,work,claim,page FROM violet_source_edge
+                WHERE scope=:s AND media_id=:m AND denied""",s=c["scope"],m=media_id).mappings()]
+    return {"items":_progress_items(db, rows),"sources":details(db,media_id),"denied":rejected}
 
 
 class Correction(BaseModel):
@@ -225,7 +231,7 @@ def correct(media_id:int, data:Correction, request:Request, db: Session=Depends(
     from ..services.tag_localization_policy import is_display_alias_manually_revoked
     if not same_origin(request):
         raise HTTPException(403,"same_origin_required")
-    if data.action not in ("label","withdraw","restore") or (data.action=="label" and (
+    if data.action not in ("label","withdraw","restore","deny_source","restore_source") or (data.action=="label" and (
             not re.search("[一-龥]",data.display) or re.search("[ぁ-ヿ]",data.display) or _unsafe_text_reason(data.display)
             or is_display_alias_manually_revoked(data.display))):
         raise HTTPException(422,"invalid_label")
@@ -234,6 +240,36 @@ def correct(media_id:int, data:Correction, request:Request, db: Session=Depends(
         raise HTTPException(409,"paused")
     b=worker.read_binding(db)
     if (c["scope"],c["release"])!=(b["scope"],b["release"]):
+        raise HTTPException(409,"changed")
+    if library.supplement_installed(db) and library.admitted(b,c):
+        for edge in sql(db,"""SELECT * FROM violet_source_edge WHERE scope=:s AND media_id=:m
+                   AND (denied OR revision IS NOT NULL) FOR UPDATE""",s=c["scope"],m=media_id).mappings():
+            if digest([edge["version"],edge["revision"],edge["updated"]])!=data.edit:
+                continue
+            if data.action=="deny_source" and not edge["denied"]:
+                library.retire(db,edge,"denied")
+            elif data.action=="restore_source" and edge["denied"]:
+                sql(db,"""UPDATE violet_source_edge SET denied=false,state='withdrawn',updated=clock_timestamp(),
+                    trail=trail||CAST(:trail AS jsonb) WHERE version=:v""",v=edge["version"],
+                    trail=library.event(edge,"manual_restore"))
+                library.register(db,b,[media_id])
+            else:
+                if (edge["denied"] or data.action not in ("label","withdraw","restore")
+                        or data.original not in edge["facts"].get("readings",{})):
+                    raise HTTPException(409,"changed")
+                edits=dict(edge["facts"].get("corrections",{}))
+                if data.action=="restore":
+                    edits.pop(data.original,None)
+                else:
+                    edits[data.original]=dict(action=data.action,display=data.display.strip() if data.action=="label"
+                        else "",at=now().isoformat())
+                sql(db,"""UPDATE violet_source_edge SET facts=facts||CAST(:edits AS jsonb),state='rebuild',
+                    available=now(),updated=clock_timestamp() WHERE version=:v""",
+                    edits=pack({"corrections":edits}),v=edge["version"])
+            db.commit()
+            worker.WAKE.set()
+            return {"queued":True}
+    if data.action in ("deny_source","restore_source"):
         raise HTTPException(409,"changed")
     for i in sql(db,"""SELECT * FROM violet_daily_item WHERE live AND scope=:s AND media_id=:m
                AND stages->>'source'='ready' FOR UPDATE""",s=c["scope"],m=media_id).mappings():
@@ -287,6 +323,9 @@ def update(action:str, request:Request, generation:int, db: Session=Depends(get_
     if action=="source-on" and (not b.get("provider") or b.get("isolated")):
         raise HTTPException(409,"source_not_admitted")
     if action=="source-on":
+        if library.supplement_installed(db):
+            sql(db,"""UPDATE violet_source_edge SET available=now() WHERE scope=:s AND state='awaiting_provider'
+                       AND NOT denied""",s=c["scope"])
         sql(db,"""UPDATE violet_daily_item SET available=now(),facts=facts-'source_next',
             updated=clock_timestamp() WHERE live AND scope=:s AND state='downstream'
             AND stages->>'source'='awaiting_provider'""",s=c["scope"])

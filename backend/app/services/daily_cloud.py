@@ -1,4 +1,4 @@
-"""Opt-in V27.5 hydration lane. Only the managed writer can consume a staged result."""
+"""Opt-in V27.6 hydration lane. Only the managed writer can consume a staged result."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -23,7 +23,8 @@ from . import daily_inventory as inv
 from .daily import app_origin, current, digest, now, pack, prior_for_version, row, sql
 from .manual_sync_recovery import disposition
 
-AUTH = "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3"
+PREVIOUS_AUTH = "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3"
+AUTH = "52af27f6161b8c85f3b81cbbcf77898a886f09e906a33ba480e92bdbe174addc"
 BYTES, ITEMS, FLOOR = 32_000_000_000, 7000, 50_000_000_000
 MUTEX = 27442604
 
@@ -58,10 +59,10 @@ def remember(db, proposals):
 def authority(b):
     gate = b.get("hydration") or {}
     return (os.name == "nt" and app_origin() and settings.IS_PRODUCTION_ENV and not b["isolated"]
-            and gate.get("site_version") == 14 and gate.get("actor") == b["actor"] == "violet-daily"
+            and gate.get("site_version") == 17 and gate.get("actor") == b["actor"] == "violet-daily"
             and type(gate.get("generation")) is int and gate["generation"] > 0
             and gate.get("baseline_ns") == 1798300590317222000 and gate.get("groups") == list(GROUPS)
-            and gate.get("authority") == AUTH and gate.get("release") == b["release"]
+            and gate.get("predecessor") == PREVIOUS_AUTH and gate.get("authority") == AUTH and gate.get("release") == b["release"]
             and gate.get("scope") == b["scope"] and gate.get("root") == b["root"]
             and gate.get("root_id") == b["root_id"] and gate.get("storage") == b["storage_id"]
             and re.fullmatch("[a-f0-9]{64}",gate.get("provider","")) is not None

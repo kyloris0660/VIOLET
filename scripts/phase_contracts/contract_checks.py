@@ -218,7 +218,8 @@ def check_phase_contract(
             from .daily import verify
             try:
                 verify(summary, repository_context, current=contract.contract_id=="daily_library_v274",
-                       grouped=contract.contract_id=="daily_library_v275")
+                       grouped=contract.contract_id=="daily_library_v275",
+                       library=contract.contract_id=="daily_library_v276")
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 result.fail("daily_evidence_invalid", str(exc))
             continue

@@ -117,7 +117,7 @@ class Gallery:
 
     def __init__(self, policy):
         if (policy.get("owner_existing_token") is not True or policy.get("rotation") is not False or
-                policy.get("policy") != "v275" or digest(inventory()) != policy["dependencies"] or
+                policy.get("policy") != "v276" or digest(inventory()) != policy["dependencies"] or
                 os.getenv("PYTHONPATH") or not sys.flags.no_user_site or os.getenv("COLOREDLOGS_AUTO_INSTALL")):
             raise ChannelError("provider_identity")
         gallery, packages = paths()
@@ -225,7 +225,7 @@ class Gallery:
             self.allowed = None
 
     def _fetch(self, work):
-        if not re.fullmatch(r"[1-9][0-9]{6,11}", work):
+        if not re.fullmatch(r"[1-9][0-9]{5,11}", work):
             raise ChannelError("work_not_authorized")
         self.calls = []
         self.detail = work
@@ -250,6 +250,7 @@ class Gallery:
                 (count > 1 and len(art.get("meta_pages", [])) != count)):
             raise ChannelError("page_mismatch")
         return [dict(id=art["id"], num=i, page_count=count, category="pixiv", title=art.get("title"),
+                     width=art.get("width") if i==0 else None, height=art.get("height") if i==0 else None,
                      user={k: author.get(k) for k in ("name", "id", "account")},
                      tags=[{k:t.get(k) for k in ("name","translated_name") if k in t}
                            for t in art.get("tags", []) if t.get("name")])

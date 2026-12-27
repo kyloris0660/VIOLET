@@ -5,9 +5,19 @@ import re
 
 VERSION = "source-zh-274.2"
 
+# Revisit only pages which actually use one of the changed labels.
+ADDITIONS = {
+    "VTuber":"虚拟主播", "ショートカット":"短发", "紫目":"紫瞳", "ぱんつ":"内裤",
+    "バニーメイド":"兔女郎女仆", "青バニー":"蓝色兔女郎", "連邦生徒会長":"联邦学生会长",
+    "横乳":"侧乳", "全身":"全身", "看板娘":"看板娘",
+}
+CHANGED = (*ADDITIONS, "Ganyu", "Herta")
+REVISION = "source-zh-276.1"
+
 # Closed list of unambiguous readings in illustration tags. No category,
 # popularity score, machine alias or Unicode-range test constitutes evidence of identity.
 WORDS = {
+    **ADDITIONS,
     "女の子": "女孩", "男の子": "男孩", "オリジナル": "原创", "水着": "泳装", "ビキニ": "比基尼",
     "メイド": "女仆", "メイド服": "女仆装", "バニーガール": "兔女郎", "ロングヘア": "长发",
     "ショートヘア": "短发", "金髪": "金发", "黒髪": "黑发", "黑髮": "黑发", "白髪": "白发",
@@ -50,6 +60,7 @@ PUBLIC_READINGS = {
 }
 # A same-page work tag or an explicit parenthesis is required even for known spellings.
 NAMES = {
+    ("Ganyu","原神"):"甘雨", ("Herta","崩坏星穹铁道"):"黑塔",
     ("ロビン","崩坏星穹铁道"):"知更鸟", ("知更鸟","崩坏星穹铁道"):"知更鸟",
     ("リン","绝区零"):"铃", ("パイモン","原神"):"派蒙", ("フリーナ","原神"):"芙宁娜",
     ("甘雨","原神"):"甘雨", ("雷電将軍","原神"):"雷电将军", ("ナヒーダ","原神"):"纳西妲",
@@ -59,7 +70,7 @@ NAMES = {
     ("聖園ミカ","蔚蓝档案"):"圣园未花", ("春原ココナ","蔚蓝档案"):"春原心奈",
     ("伊落マリー","蔚蓝档案"):"伊落玛丽", ("竜華キサキ","蔚蓝档案"):"龙华妃咲", ("天童アリス","蔚蓝档案"):"天童爱丽丝",
 }
-PRESERVE = frozenset(("R-18","R-18G","R-15","OC","AI","AI-assisted","3D","VR","VTuber"))
+PRESERVE = frozenset(("R-18","R-18G","R-15","OC","AI","AI-assisted","3D","VR"))
 
 
 def language(label):

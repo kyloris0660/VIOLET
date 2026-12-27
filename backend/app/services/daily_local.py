@@ -9,7 +9,7 @@ from ..config import settings
 from ..models import DynamicSourceItem, Media, TagTranslation
 from ..utils.search_parser import _translation_alias_trusted_for_search, invalidate_translation_cache
 from . import manual_sync_execute_service as core
-from .daily import POLICY, advance, change, current, digest, now, pack, row, sql
+from .daily import POLICY, advance, change, current, digest, now, pack, row, sql, supplement_installed
 from .daily_projection import existing_neighbours, key, parse_parenthetical, _unsafe_text_reason, resolution
 from . import daily_lexicon as lex
 from .tag_localization_policy import is_translation_effectively_accepted, is_display_alias_manually_revoked
@@ -85,9 +85,9 @@ def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=Non
         if proposal:
             detail["provider_language"] = lex.language(proposal)
         manual=(edits or {}).get(raw)
-        if raw in negatives:
+        if raw in negatives or any(key(t) == key(raw) for t in negatives):
             decisions[key(raw)]={"disposition":"cannot_link"}
-            detail["relation"]="cannot_link"
+            detail["relation"]="cannot_link"  # Independent of label eligibility.
         if name in blocked:
             decisions[key(raw)] = {"manual_negative": True}
             detail.update(status="withdrawn",relation="cannot_link")
@@ -105,7 +105,7 @@ def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=Non
         if manual and manual["action"]=="label":
             value,origin=manual["display"],"manual"
         if value and not is_display_alias_manually_revoked(value):
-            if origin == "unchanged" or value == raw:
+            if origin == "unchanged" or value == raw:  # Preserve the original as a separate observation.
                 detail.update(status="original",origin=origin)
             elif ZH.search(value) and not KANA.search(value):
                 known[raw] = value
@@ -120,7 +120,7 @@ def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=Non
                 detail["status"] = "awaiting_budget"
                 requests.append(("word",raw,{}))
                 detail["reason"]="public_term"
-        if raw not in negatives and (parenthetical or candidates) and not match:
+        if detail["relation"]!="cannot_link" and (parenthetical or candidates) and not match:
             # A lexical observation and a historic concept with no comparable
             # context are not a pair. Never spend money on a missing endpoint.
             detail["relation"] = ("ambiguous" if len(candidates)>1 else
@@ -139,6 +139,8 @@ def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=Non
     for ck, item in items.items():
         for raw in words:
             if (canonical(raw) if item.kind == "word" else raw) != item.original or canonical(raw) in blocked:
+                continue
+            if item.kind == "relation" and report[raw]["relation"] == "cannot_link":
                 continue
             if item.kind != "relation" and report[raw]["status"] in ("withdrawn","original","translated"):
                 continue
@@ -171,6 +173,12 @@ def source_terms(db, item):
     info = row(db, "SELECT * FROM violet_daily_work WHERE provider='pixiv' AND work=:w AND state='ready'",
                w=item["work"])
     page = info["metadata"][str(item["page"])]
+    result, facts = interpret(db, item, info, page)
+    change(db, item["version"], facts=facts)
+    return result
+
+
+def interpret(db, item, info, page):
     revision = digest((POLICY, info["revision"], item["work"], sorted(page["tags"])))
     readings = {}
     negatives=sql(db,"""SELECT original FROM violet_daily_term WHERE kind='relation' AND status='ready'
@@ -180,13 +188,12 @@ def source_terms(db, item):
                     readings=readings,provider=page.get("translated"),edits=item["facts"].get("corrections"),
                     negatives=negatives)
     unresolved = sum(v["relation"] not in ("reused","none","cannot_link","must_link") for v in readings.values())
-    change(db,item["version"],facts={"readings":readings,"reading_policy":lex.VERSION,
+    return result, {"readings":readings,"reading_policy":lex.VERSION,"reading_revision":lex.REVISION,
         "relation_gaps":unresolved, "semantic_at":now().isoformat(),
         "label_gaps":sum(x["status"] in ("needs_context","needs_review","withdrawn") for x in readings.values()),
         "source_translated":len(result[0]), "source_total":len(page["tags"]),
         "source_complete":bool(readings) and len(readings)==len(page["tags"]) and
-            all(v["status"] in ("translated","original") for v in readings.values())})
-    return result
+            all(v["status"] in ("translated","original") for v in readings.values())}
 
 
 def localize(db, v):
@@ -328,11 +335,15 @@ def process(db, version, active):
 
 def active_terms(db, scope, *, ready=False, routes=("word","name"), recent=False):
     # The two references are durable work lists, not all labels in the database.
+    additional = """ UNION ALL
+       SELECT first_seen,jsonb_array_elements_text(coalesce(facts->'source_terms_pending','[]'::jsonb))
+       FROM violet_source_edge WHERE scope=:s AND state='ready' AND NOT denied AND revision IS NOT NULL
+    """ if supplement_installed(db) else ""
     query = """WITH needed AS (
       SELECT first_seen,jsonb_array_elements_text(coalesce(facts->'source_terms_pending','[]'::jsonb) ||
                coalesce(facts->'local_terms_pending','[]'::jsonb)) AS k FROM violet_daily_item
       WHERE scope=:s AND live AND media_id IS NOT NULL AND
-            (stages->>'source'='ready' OR stages->>'local'='ready'))
+            (stages->>'source'='ready' OR stages->>'local'='ready') """ + additional + """)
       SELECT t.* FROM (SELECT k,max(first_seen) recent FROM needed GROUP BY k) n JOIN violet_daily_term t ON t.cache_key=n.k
       WHERE t.available<=now() AND t.status=ANY(:states)
         AND (:resolved OR (
@@ -364,6 +375,10 @@ def recheck_terms(db,scope):
                 k=t["cache_key"])
     resolved=[x["cache_key"] for x in active_terms(db,scope,ready=True)]
     if resolved:
+        if supplement_installed(db):
+            sql(db,"""UPDATE violet_source_edge SET state='rebuild',available=now(),updated=clock_timestamp()
+                WHERE scope=:s AND state='ready' AND NOT denied
+                AND jsonb_exists_any(facts->'source_terms_pending',:keys)""",keys=resolved,s=scope)
         # A re-read is not revocation of the last good source page.
         sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
               facts=(facts-'source_next')||jsonb_build_object('republish',true)

@@ -11,7 +11,7 @@ from collections import defaultdict
 from sqlalchemy import text
 
 from ..models import SourceMetadataRecord
-from .daily import POLICY, advance, change, current, digest, installed, now, pack, prior_for_version, row, sql
+from .daily import POLICY, advance, change, current, digest, installed, supplement_installed, now, pack, prior_for_version, row, sql
 from . import pixiv_metadata_ingestion_service as pixiv
 from .pixiv_metadata_ingestion_service import PixivMetadataState as Status
 from .source_concept_resolver_service import parse_parenthetical
@@ -21,6 +21,12 @@ from .tag_localization_policy import is_display_alias_manually_revoked, is_trans
 
 
 def conflicts(db, media_id, work, page):
+    if supplement_installed(db) and sql(db,"""SELECT 1 FROM violet_source_edge e
+           JOIN blombooru_media m ON m.id=e.media_id AND m.hash=e.content_hash
+           JOIN violet_daily_control c ON c.scope=e.scope AND c.id=1
+           WHERE e.media_id=:mid AND e.work=:w AND (e.page=:p OR e.claim=:p)
+           AND e.denied LIMIT 1""",mid=media_id,w=work,p=page).scalar():
+        return True
     if pixiv._has_mismatched_pixiv_identity(db, media_id, work, page):
         return True
     for r in db.query(SourceMetadataRecord).filter_by(
@@ -65,7 +71,7 @@ def register_source(db, item, media_id, *, new=False):
     return owned
 
 
-def visible_sql():
+def visible_sql():  # Original daily predicate, retained for independent accounting.
     return """
       FROM violet_daily_support s JOIN violet_daily_item i ON i.version=s.version
         AND i.live AND i.revision=s.revision AND i.media_id=s.media_id
@@ -80,6 +86,26 @@ def visible_sql():
           OR jsonb_exists(coalesce(w.audit->'serving'->(i.page::text),'[]'::jsonb),i.facts->>'work_revision'))
         AND jsonb_exists(w.metadata,i.page::text)
     """
+
+
+EXTRA = """
+      FROM violet_source_support s JOIN violet_source_edge i ON i.version=s.version
+        AND i.revision=s.revision AND i.media_id=s.media_id AND NOT i.denied
+        AND i.state IN ('ready','rebuild','terms_retry')
+      JOIN violet_daily_control a ON a.id=1 AND a.scope=i.scope
+      JOIN blombooru_media m ON m.id=i.media_id AND m.hash=i.content_hash
+      JOIN violet_daily_work w ON w.provider=i.provider AND w.work=i.work
+        AND w.state='ready' AND (w.revision=i.facts->>'work_revision'
+          OR jsonb_exists(coalesce(w.audit->'serving'->(i.page::text),'[]'::jsonb),i.facts->>'work_revision'))
+        AND jsonb_exists(w.metadata,i.page::text)
+"""
+
+
+def incidence(db, select, where):
+    tables = [visible_sql()]
+    if supplement_installed(db):
+        tables.append(EXTRA)
+    return " UNION ALL ".join(select + source + where for source in tables)
 
 
 # Existing active author supports can join new names only through the provider's
@@ -102,7 +128,7 @@ def prior_nodes(db, value):
     # Only a current historical alias with live approved support may
     # retrieve a daily peer. Do not copy it into a new revision.
     nodes = set()
-    if not sql(db, "SELECT 1 FROM violet_daily_support LIMIT 1").scalar():
+    if not supplement_installed(db) and not sql(db, "SELECT 1 FROM violet_daily_support LIMIT 1").scalar():
         return nodes
     for cid, role, uid in sql(db, """SELECT DISTINCT c.id, c.concept_type_hint, r.artist_id """ + OLD + """
       JOIN blombooru_source_concept_aliases a ON a.concept_id=c.id AND a.status='active'
@@ -111,7 +137,8 @@ def prior_nodes(db, value):
              AND a.alias_role IN ('pixiv_creator_identity_anchor','pixiv_creator_observation'))
           OR (c.concept_type_hint IN ('character','work') AND g.role_hint=c.concept_type_hint
              AND g.source_kind IN ('pixiv_tag','provider_tag') AND a.alias_role='pixiv_tag_observation'))
-        AND EXISTS (SELECT 1 FROM violet_daily_support ns WHERE ns.node=CASE
+        AND EXISTS (SELECT 1 FROM """ + ("(SELECT node FROM violet_daily_support UNION ALL SELECT node FROM violet_source_support)"
+            if supplement_installed(db) else "violet_daily_support") + """ ns WHERE ns.node=CASE
             WHEN c.concept_type_hint='artist' THEN 'artist:'||r.artist_id ELSE 'established:'||c.id::text END)
         """, k=value):
         if role == "artist" and uid:
@@ -132,14 +159,14 @@ def search_ids(db, term):
     nodes = set()
     # Narrow the relation first. A common name may select several separate
     # nodes. Expanding an alias of one never crosses into the other.
-    for mid, node, kind in sql(db, "SELECT DISTINCT s.media_id,s.node,s.kind " + visible_sql()
-                              + " WHERE s.term=:k", k=value):
+    for mid, node, kind in sql(db, incidence(db, "SELECT DISTINCT s.media_id,s.node,s.kind ",
+                              " WHERE s.term=:k"), k=value):
         result.add(mid)
         if kind in ("artist", "artist_alias", "character", "work", "approved_alias"):
             nodes.add(node)
     if nodes or backward:
-        result.update(sql(db, "SELECT DISTINCT s.media_id " + visible_sql()
-                          + " WHERE s.node=ANY(:nodes)", nodes=list(nodes | backward)).scalars())
+        result.update(sql(db, incidence(db,"SELECT DISTINCT s.media_id ",
+                          " WHERE s.node=ANY(:nodes)"), nodes=list(nodes | backward)).scalars())
     prior = [int(n[12:]) for n in nodes if n.startswith("established:")]
     if prior:
         result.update(sql(db,"SELECT DISTINCT b.media_id " + OLD + """
@@ -168,8 +195,8 @@ def filtered_ids(db, terms, provider, role=None, *, tags=False):
              if tags else names.get(role,[]) if role else [x for xs in names.values() for x in xs])
     if not kinds:
         return set()
-    return set(sql(db,"SELECT DISTINCT s.media_id " + visible_sql() +
-        " WHERE s.term=ANY(:keys) AND s.kind=ANY(:kinds)",keys=list(values),kinds=kinds).scalars())
+    return set(sql(db,incidence(db,"SELECT DISTINCT s.media_id ",
+        " WHERE s.term=ANY(:keys) AND s.kind=ANY(:kinds)"),keys=list(values),kinds=kinds).scalars())
 
 
 def _current_readings(readings, linked):
@@ -188,13 +215,14 @@ def details(db, media_id):
         return []
     result = {}
     pending = {}
-    for rec in sql(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence,
+    for rec in sql(db, incidence(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence,
                          i.facts->'source_terms_pending' pending,
-                         i.facts->'readings' readings,i.revision,i.updated """ +
-                   visible_sql() + " WHERE s.media_id=:m ORDER BY i.work,i.page,s.kind,s.term", m=media_id).mappings():
+                         i.facts->'readings' readings,i.revision,i.updated,s.term """ ,
+                   " WHERE s.media_id=:m") + " ORDER BY work,page,kind,term", m=media_id).mappings():
         pending[rec["version"]] = rec["pending"] or []
         x = result.setdefault(rec["version"], {"work": rec["work"], "page": rec["page"],
                                                 "provider": "Pixiv", "terms": [], "readings":rec["readings"] or {},
+                                                "supplement":rec["version"].startswith("library:"),
                                                 "edit":digest([rec["version"],rec["revision"],rec["updated"]])})
         if not _unsafe_text_reason(rec["label"]):
             x["terms"].append({"kind": rec["kind"], "label": rec["label"],
@@ -217,6 +245,9 @@ def clean_page(page):
     fields["tags"] = list(fields.get("tags") or [])
     # Only retain a provider translation paired with its normalized original.
     # Absence and present-but-empty are distinct observations.
+    raw_page = page.get("raw") or {}
+    if all(type(raw_page.get(k)) is int and raw_page[k] > 0 for k in ("width","height")):
+        fields["dimensions"] = [raw_page["width"], raw_page["height"]]
     hints = {}
     present = empty = 0
     for pair in (page.get("raw") or {}).get("tags") or ():

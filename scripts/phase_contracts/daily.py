@@ -44,12 +44,24 @@ CASES_275 = {**{k:v for k,v in CASES_274.items() if k not in ("trial","budget","
 GATES_275=tuple(CASES_275)
 
 
-def verify(summary, context, *, current=False, grouped=False):
+CASES_276 = {**CASES_275,
+    "restore": ("same_cut","rollback_ddl","restored_counts"),
+    "census": ("before_dispatch","partition","versions","four_cells","bridge","mechanisms","delta"),
+    "supplement": ("old_without_live","reuse","current_source","multi","correction","negative","work_scope",
+                   "source_delta","original_search","recall","later_real_source"),
+    "continuity": ("wd_transfer","unknown_spend","restart","user_stop","queue_separate","no_legacy_loss"),
+}
+GATES_276 = tuple(CASES_276)
+
+
+def verify(summary, context, *, current=False, grouped=False, library=False):
     if not context or not context.daily_evidence:
         raise ValueError("daily_evidence_required")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=context.repo_root, text=True).strip()
-    required = GATES_275 if grouped else GATES_274 if current else GATES
-    want = CASES_275 if grouped else CASES_274
+    required = GATES_276 if library else GATES_275 if grouped else GATES_274 if current else GATES
+    if library and summary.get("task_sha256") != "52af27f6161b8c85f3b81cbbcf77898a886f09e906a33ba480e92bdbe174addc":
+        raise ValueError("daily_task")
+    want = CASES_276 if library else CASES_275 if grouped else CASES_274
     if grouped and summary.get("task_sha256") != "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3":
         raise ValueError("daily_task")
     if current and (summary.get("task_sha256") != "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c"
@@ -68,7 +80,7 @@ def verify(summary, context, *, current=False, grouped=False):
         record = json.loads(data)
         if record["candidate_head"] != head or record["gate"] != gate or not record["observations"]:
             raise ValueError("daily_record")
-        if current or grouped:
+        if current or grouped or library:
             cases = {row["case"]:row for row in record["observations"]}
             if (len(cases)!=len(record["observations"]) or not set(want[gate]).issubset(cases)
                     or any(cases[k]["expected"] is not True for k in want[gate])):

@@ -44,7 +44,7 @@ def candidate(b, path_hash, m, cut, kind, old, live, *, cloud=None):
     source, work, page, _ = prior_for_version(m["rel"])
     version = digest([b["scope"],path_hash,m["fid"],m["size"],m["ns"],cut])
     facts = dict(discovery=kind, previous_media=old["media_id"] if old else None,
-                 fid=m["fid"], origin="v275", publication="pending",
+                 fid=m["fid"], origin="v276", publication="pending",
                  predecessor=live["version"] if live else None)
     if cloud:
         version = cloud["version"]

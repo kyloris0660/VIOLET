@@ -21,7 +21,7 @@ from ..config import settings
 from ..utils.daily_io import plain, root_identity
 from ..utils.logger import logger
 from . import daily_budget as budget
-from . import daily_load
+from . import daily_load, daily_library as library
 from . import daily_cloud as cloud
 from . import daily_local as local
 from . import daily_pixiv as pixiv
@@ -112,7 +112,10 @@ def read_binding(db):
         raise ValueError("fixtures_in_production")
     if (not sql(db,"SELECT to_regclass('public.violet_daily_gap') IS NOT NULL").scalar()
             or info.get("hydration") and not cloud.authority(info)):
-        raise ValueError("v275_not_admitted")
+        raise ValueError("v276_not_admitted")
+    if (not isolated or info.get("library")) and (
+            not library.authorized(info) or not library.supplement_installed(db)):
+        raise ValueError("library_not_admitted")
     check_release(info)
     info["_file"] = path
     info["_digest"] = hashlib.sha256(raw).digest()
@@ -278,6 +281,9 @@ def reconcile_dependencies(db,b):
         signature=digest([tuple(x) for x in inputs])
         previous=control(db)["progress"].get("reading_inputs")
         if previous and signature!=previous:
+            if library.supplement_installed(db):
+                sql(db,"""UPDATE violet_source_edge SET state='rebuild',available=now(),updated=clock_timestamp()
+                    WHERE scope=:s AND state='ready' AND NOT denied""",s=b["scope"])
             sql(db,"""UPDATE violet_daily_item SET facts=facts-'reading_policy'
                  WHERE scope=:s AND live AND stages->>'source'='ready'""",s=b["scope"])
         if signature!=previous:
@@ -286,9 +292,11 @@ def reconcile_dependencies(db,b):
         sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
             facts=(facts-'source_next')||jsonb_build_object('republish',true)
             WHERE version IN (SELECT version FROM violet_daily_item WHERE live AND scope=:s
-                 AND stages->>'source'='ready' AND facts->>'reading_policy' IS DISTINCT FROM :policy
+                 AND stages->>'source'='ready' AND (facts->>'reading_policy' IS DISTINCT FROM :policy
+                   OR (facts->>'reading_revision' IS DISTINCT FROM :rev AND jsonb_exists_any(facts->'readings',:delta)))
                  AND coalesce(facts->>'republish','false')='false'
-                 ORDER BY first_seen LIMIT 600)""",s=b["scope"],policy=local.lex.VERSION)
+                 ORDER BY first_seen LIMIT 600)""",s=b["scope"],policy=local.lex.VERSION,
+                 rev=local.lex.REVISION,delta=list(local.lex.CHANGED))
         db.commit()
         local.recheck_terms(db,b["scope"])
     # A process can stop between the durable lane receipt and the roll-up.
@@ -374,6 +382,8 @@ class Consumer:
         self.paid_turn = 0
         self.paid_wait = 0
         self.receipts = threading.Event()
+        self.library_ids = []
+        self.library_due = self.remote_due = self.report_due = 0
 
     def infer(self, b, c):
         with Session(bind=database.engine,autoflush=False) as db:
@@ -394,11 +404,13 @@ class Consumer:
             except Exception as exc:
                 db.rollback()
                 code=warning(exc)
-                # Invalid permissions and unknown usage need a new decision. Do not spin on the head.
-                if code in ("key_invalid","permission","request_rejected","unknown_receipt",
-                            "unknown_cost","transport","unknown_execution","official_profile"):
-                    sql(db,"""UPDATE violet_daily_control SET options=options||jsonb_build_object('paid',false)
-                        WHERE id=1 AND release=:r AND scope=:s""",r=b["release"],s=b["scope"])
+                # An ambiguous request stays reserved on its own keys. A temporary
+                # connection failure must not silently change the user's switch.
+                if code in ("key_invalid","official_profile"):
+                    sql(db,"""UPDATE violet_daily_control SET
+                        options=options||jsonb_build_object('paid',false,'paid_stop',CAST(:code AS text)),
+                        generation=generation+1 WHERE id=1 AND generation=:g AND release=:r AND scope=:s""",
+                        code=code,g=c["generation"],r=b["release"],s=b["scope"])
                 self.paid_due=time.monotonic()+getattr(exc,"wait",60)
                 if code=="rate_limited":
                     self.paid_wait=self.paid_due
@@ -457,7 +469,8 @@ class Consumer:
                 self.paused_until.clear()
                 self.last_generation = c["generation"]
                 self.paid_due = 0
-                self.due = 0
+                self.library_ids.clear()
+                self.due = self.library_due = self.remote_due = 0
             active = lambda: lane_active(db,b,c,self.stop)
             if not active():
                 raise ValueError("scope_changed")
@@ -506,12 +519,13 @@ class Consumer:
                 if cancelled():
                     continue
                 reconcile_dependencies(db,b)
+                self.library_due=0
                 progress(db,**scan,action="waiting",error=None,error_lane=None)
                 self.due=time.monotonic()+(15 if testing() else 180)
             work=False
             opts=c["options"]
             if not opts.get("scan_only"):
-                for lane in ("local","import","hydration","source","paid"):
+                for lane in ("local","import","hydration","source","library","paid"):
                     if self.stop.is_set() or self.paused_until.get(lane,0)>time.monotonic():
                         continue
                     if not active():
@@ -537,6 +551,9 @@ class Consumer:
                                     AND state='downstream'""",s=b["scope"]).scalar()>=int(opts.get("chunk",2))):
                                     work |= bool(cloud.publish(db,b,c,self.stop,active))
                                     self.cloud.tick(c)
+                        elif lane=="library":
+                            if library.admitted(b,c):
+                                work |= self.library_turn(db,b,c,active)
                         elif lane=="paid":
                             if self.receipts.is_set():
                                 self.receipts.clear()
@@ -583,9 +600,85 @@ class Consumer:
                     delay = min(delay,max(.42,self.cloud.next_at-time.monotonic()))
                 if opts.get("paid"):
                     delay = min(delay,max(.6,self.paid_due-time.monotonic()))
+                if library.admitted(b,c) and self.remote_due>0:
+                    delay=min(delay,max(.25,self.remote_due-time.monotonic()))
                 self.wait(delay)
             else:
                 self.wait(max(.05,daily_load.profile(opts)[1]))
+
+    def library_turn(self,db,b,c,active):
+        t=time.monotonic()
+        if not self.library_ids and t>=self.library_due:
+            self.library_ids=library.watch(db,b)
+            self.library_due=t+90
+            db.commit()
+        if not hold(db,ADMISSION):
+            return False
+        try:
+            if not active():
+                return False
+            if self.library_ids:
+                sync.ready_to_write(db,b)
+                ids=self.library_ids[:320]
+                library.register(db,b,ids)
+                if not active():
+                    db.rollback()
+                    return False
+                db.commit()
+                del self.library_ids[:len(ids)]
+                if t>=self.report_due or not self.library_ids:
+                    progress(db,library_remaining=len(self.library_ids),action="library")
+                    self.report_due=t+10
+                return True
+            remote=(t>=self.remote_due and t>=self.paused_until.get("source",0)
+                    and bool(c["options"].get("online")))
+            edge=library.pick(db,b,c,remote=remote)
+            if not edge:
+                if t>=self.remote_due:
+                    self.remote_due=0
+                return False
+            sync.ready_to_write(db,b)
+            db.commit()
+            if not active():
+                return False
+            # A local-only cache pass precedes any cold work. Authentication
+            # is lazy and shared with the normal import lane.
+            channel=None
+            if remote and edge["state"] not in ("local","rebuild","terms_retry"):
+                if self.channel is None and b.get("provider") and not testing():
+                    try:
+                        self.channel=Gallery(b["provider"])
+                    except (ChannelError,RuntimeError,OSError,ImportError) as exc:
+                        pause_provider(db,warning(exc))
+                        return False
+                if self.channel is None and testing() and b.get("fixtures"):
+                    self.channel=Replay(b["fixtures"])
+                channel=self.channel
+            daily_load.importing()
+            result=library.process(db,b,edge,channel,active)
+            if result in BAD:
+                if self.channel:
+                    self.channel.close()
+                    self.channel=None
+                pause_provider(db,result)
+            if result in ("transport","provider_response"):
+                self.transient+=1
+            if result=="ready":
+                self.transient=0
+            if result=="rate_limited" or self.transient>=3:
+                self.remote_due=self.paused_until["source"]=time.monotonic()+300
+                self.transient=0
+            elif result=="cooldown":
+                self.remote_due=time.monotonic()+1.9
+            elif channel and result not in ("retry","paused","changed"):
+                self.remote_due=time.monotonic()+2.06
+            if t>=self.report_due or result in BAD:
+                progress(db,action="library",library_result=result,
+                         library_at=now().isoformat(),error=None,error_lane=None)
+                self.report_due=t+10
+            return result not in ("cooldown","paused")
+        finally:
+            release(db,ADMISSION)
 
     def consume(self,db,b,c,lane,v,active,*,refresh=False):
         if not hold(db,ADMISSION):
@@ -643,7 +736,7 @@ class Consumer:
             if self.channel is None and testing() and b.get("fixtures"):
                 self.channel=Replay(b["fixtures"])
             channel = self.channel if (permit or testing()) else None
-            state=pixiv.process(db,version,channel,active,b.get("history",{}),refresh=refresh)
+            state=pixiv.process(db,version,channel,active,b.get("history",{}),refresh=refresh,archive=b.get("archive"))
             if state=="terms_retry":
                 rollup(db, version)
                 progress(db,error=state,error_lane="source",action="waiting")

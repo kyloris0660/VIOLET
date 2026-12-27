@@ -148,7 +148,7 @@ def test_task_specific_delivery_cannot_claim_missing_controls(tmp_path):
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
     context=ContractRepositoryContext(repo_root=root,daily_evidence=tmp_path)
     summary=dict(candidate_head=head,safe_to_merge=False,full_chain_completed=False,route_approved=False,
-                 target_met=False,task_sha256=cloud.AUTH,gates=dict.fromkeys(GATES_275))
+                 target_met=False,task_sha256=cloud.PREVIOUS_AUTH,gates=dict.fromkeys(GATES_275))
     def valid(**options):
         return check_phase_contract("daily_library_v275",{**summary,**options},repository_context=context).passed
     assert valid() and not valid(target_met=True) and not valid(route_approved=True)

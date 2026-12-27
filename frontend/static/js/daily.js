@@ -41,7 +41,7 @@
         translated:'已有译名',original:'保留原词',withdrawn:'已撤回',reused:'沿用已核关系',cannot_link:'不关联',
         manual:'手动停用',published:'已入库',staged:'已下载并校验',downloading:'正在下载',cancelled:'已取消',
         rolling_limit:'达到 24 小时限额', access_denied:'无读取权限',provider_offline:'等待 iCloud 恢复',
-        cloud_request_failed:'云端读取失败',cloud_properties:'云文件属性异常',record_unavailable:'云端找不到该版本',attempts_exhausted:'相同版本已达三次',prior_stage:'旧版暂存待核',jfif_invalid_jpeg:'JPEG 内容校验未通过',
+        cloud_request_failed:'云端读取失败',cloud_properties:'云文件属性异常',record_unavailable:'暂未读到该版本',attempts_exhausted:'相同版本已达三次',prior_stage:'旧版暂存待核',jfif_invalid_jpeg:'JPEG 内容校验未通过',
         historical_gap:'历史漏图',unregistered:'未登记图片',changed:'文件换版',restore:'副本缺失',
         manual_hold:'等待复核',needs_review:'需要复核',interrupted:'中断后待续',stage_review:'暂存待核',
         missing_context:'缺少可核语境',source_changed:'来源版本变化', stage_changed:'暂存校验未通过',
@@ -185,20 +185,39 @@
         menu.append(result);row.append(text,menu);
         return row;
     }
+    function attribution(id,x,restore=false) {
+        const action=el('button',restore?'重新核验此来源':'否决此来源','v-action');
+        action.type='button';
+        action.onclick=async()=>{
+            if(!confirm(restore?'重新按现有证据核对这条来源？':'仅撤下本次补录的这条来源及其检索支持？')) return;
+            action.disabled=true;
+            try {
+                await get('media/'+id+'/correction',{method:'POST',
+                    headers:{'X-Violet-Intent':'daily','Content-Type':'application/json'},
+                    body:JSON.stringify({edit:x.edit,action:restore?'restore_source':'deny_source',original:'pixiv'})});
+                if(restore) action.textContent='已登记重新核验，刷新后查看';
+                else await detail();
+            } catch(error) {
+                action.textContent=error.message==='403'?'需要管理模式':'状态已变，请刷新';
+            }
+        };
+        return action;
+    }
     const detail = async () => {
         const id=location.pathname.match(/^\/media\/(\d+)/)?.[1];
         if (!id || !proof) return;
         try {
             const a=await get('media/'+id);
-            if (!a.items.length) { proof.hidden=true; return; }
+            if (!a.items.length && !a.sources.length && !a.denied?.length) { proof.hidden=true; return; }
             proof.replaceChildren(el('h2','处理依据'));
             proof.hidden=false;
             const local=a.items.find(x=>x.stages.local==='ready')||a.items[0];
-            proof.append(el('p','离线 · '+label(local.class_name)+'　'+label(local.stages.local)));
-            if (local.tags) proof.append(el('p',local.tags+' 个可用标签，'+(local.translated||0)+' 个已有中文。建议不确认身份。','v-muted'));
+            if(local) proof.append(el('p','离线 · '+label(local.class_name)+'　'+label(local.stages.local)));
+            if (local?.tags) proof.append(el('p',local.tags+' 个可用标签，'+(local.translated||0)+' 个已有中文。建议不确认身份。','v-muted'));
             for (const x of a.sources) {
                 const heading=el('h3','Pixiv · '+x.work+' / p'+x.page,'v-subheading');
                 proof.append(heading);
+                if(x.supplement) proof.append(el('small','图库补录 · 按作品页核验','v-muted'),attribution(id,x));
                 const wrap=el('div',undefined,'v-terms');
                 const readings=x.readings||{};
                 for (const t of x.terms) {
@@ -210,6 +229,9 @@
                 }
                 proof.append(wrap);
                 for(const [raw,info] of Object.entries(readings)) proof.append(sourceRow(id,x,raw,info));
+            }
+            for(const x of a.denied||[]) {
+                proof.append(el('p','已否决 Pixiv · '+x.work+(x.page>=0?' / p'+x.page:''),'v-muted'),attribution(id,x,true));
             }
             for (const item of a.items) {
                 if (item.stages.source!=='ready') proof.append(el('p','来源 · '+label(item.stages.source),'v-muted'));
@@ -272,14 +294,26 @@
             +'　·　来源 '+amount(coverage.sources)+'　·　两者都有 '+amount(coverage.both)
             +'　·　有来源译名 '+amount(coverage.translated)+'　·　原词处理齐 '+amount(coverage.full_names)
             +'　·　适用步骤全齐 '+amount(coverage.complete));
+        const lib=x.library;
+        one('#v-library').hidden=!lib;
+        if(lib) {
+            say('#v-library-counts','全库 Pixiv 核对 '+amount(lib.checked)+' / '+amount(lib.total)
+                +' 张　·　补录可查 '+amount(lib.searchable)+'　·　排队 '+amount(lib.queued)
+                +'（在途 '+amount(lib.inflight)+'）　·　未查 '+amount(lib.unchecked));
+            say('#v-library-terms','补录有译名 '+amount(lib.translated)+'，原词处理齐 '+amount(lib.full)
+                +'，关联处理齐 '+amount(lib.relations)+'，译名待核 '+amount(lib.labels)
+                +'。来源受限或待核 '+amount(lib.held+lib.review)+'，弱线索 '+amount(lib.weak)
+                +'，未发现线索 '+amount(lib.no_hint)+'。各来源按图去重，处理状态可重叠。'
+                +(running?' 新证据到达后自动重判。':' 已暂停，恢复后从断点继续。'));
+        }
         const reasons=obj=>Object.entries(obj).map(([k,n])=>label(k)+' '+amount(n)).join(' · ');
         say('#v-remains','历次去重后 '+amount(t.pictures)+' 张。待处理按版本统计。'+reasons(x.issues));
         const done=t.added+t.duplicates;
         one('#v-progress').max=t.total||1;
         one('#v-progress').value=done;
         say('#v-eta','入库与去重 '+amount(done)+' / '+amount(t.total)+' 个来源版本　·　'+amount(t.queued)+' 待入库');
-        const imp=!t.queued?'本批无待入库':x.eta===null?'入库耗时待估算':'入库还需约 '+Math.ceil(x.eta/60)+' 分钟';
-        const finish=t.complete===t.total&&!Object.keys(cloud.reasons).length&&!scan.unscanned&&!scan.needs_review?'适用步骤已完成':x.finish!=null?'全部还需约 '+Math.ceil(x.finish/60)+' 分钟':
+        const imp=!t.queued?(scan.cloud>0?'本地无排队，云端有 '+amount(scan.cloud)+' 个占位':'本地无待入库'):x.eta===null?'入库耗时待估算':'入库还需约 '+Math.ceil(x.eta/60)+' 分钟';
+        const finish=!(lib?.queued||lib?.unchecked||lib?.held)&&t.complete===t.total&&!Object.keys(cloud.reasons).length&&!scan.unscanned&&!scan.needs_review?'适用步骤已完成':x.finish!=null?'全部还需约 '+Math.ceil(x.finish/60)+' 分钟':
             '全部耗时未定'+(t.translating?'，有待补词项':t.attention?'，有待处理项':'，正在积累样本');
         say('#v-latest',imp+'　·　'+finish+'　·　已完成 '+amount(t.complete)+' 项');
         one('#v-actions').hidden=false;
@@ -310,7 +344,9 @@
             ['HEIC 已排除',amount(scan.heic_excluded||0)],
             ['待核 / 未覆盖',amount(scan.needs_review)+' / '+amount(scan.unscanned)]]);
         say('#v-hint',(reasons(cloud.reasons)||'本次扫描没有可派发的下载。')+
-            (cloud.reasons?.record_unavailable?' 云端记录缺失，保留原件和历史记录。原图在本机就绪或出现新版本后将重新核对。':'')+
+            (scan.cloud_historical_gap||scan.cloud_exhausted||scan.cloud_identity_review?
+                ' 云端暂未读到或身份待核。历史缺口 '+amount(scan.cloud_historical_gap||0)+'，次数已满 '+amount(scan.cloud_exhausted||0)
+                +'，身份待核 '+amount(scan.cloud_identity_review||0)+'。版本变更、原件本机就绪或身份恢复后重新核对。':'')+
             (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
         say('#v-bill-message',(x.budget.verified?'按 VIOLET 本地项目账，月限 $200。北京时间与 UTC 取更紧余量。':'本地付费通道未就绪。')+
             ' '+(o.paid?label(x.budget.reason):'已停用 · '+label(x.budget.reason))+' · '+reasons(x.terms_by_reason||{}));
