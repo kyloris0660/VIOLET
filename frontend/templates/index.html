@@ -55,5 +55,6 @@ loading_indicator, page_navigation, popular_tags_section, sidebar_start, sidebar
 <script src="/static/js/bulk-ai-tags-modal.js?v={{ cache_buster }}"></script>
 <script src="/static/js/bulk-wd-tagger-modal.js?v={{ cache_buster }}"></script>
 <script src="/static/js/base-gallery.js?v={{ cache_buster }}"></script>
-<script src="/static/js/gallery.js?v={{ cache_buster }}"></script>
+{# Register daily.js result handling before Gallery can issue its first request. #}
+<script defer src="/static/js/gallery.js?v={{ cache_buster }}"></script>
 {% endblock %}

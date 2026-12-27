@@ -50,6 +50,13 @@ def test_provider_failure_is_not_an_offline_diagnosis(code,reason):
     assert cloud.failure_code(SourceMetadataError({"winerror":code,"message":"not public"})) == reason
 
 
+def test_gallery_initial_request_waits_for_results_listener():
+    base = (ROOT/"frontend/templates/base.html").read_text(encoding="utf-8")
+    index = (ROOT/"frontend/templates/index.html").read_text(encoding="utf-8")
+    assert '<script defer src="/static/js/daily.js?' in base
+    assert '<script defer src="/static/js/gallery.js?' in index
+
+
 def test_revoked_page_does_not_block_local_classification(monkeypatch):
     from backend.app.services import daily_worker as worker
 
