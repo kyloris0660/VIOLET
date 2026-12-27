@@ -714,9 +714,21 @@ def _apply_assertion_filter(
         include_needs_review=include_needs_review,
     )
     from .daily_projection import filtered_ids
-    daily = filtered_ids(db, keys, criteria.provider, criteria.asserted_role)
+    daily_keys = _daily_filter_keys((criteria.canonical_name_key, criteria.normalized_input), keys)
+    daily = filtered_ids(db, daily_keys, criteria.provider, criteria.asserted_role)
     return query.filter(or_(condition if condition is not None else false(), Media.id.in_(daily)) if daily
                         else condition if condition is not None else false())
+
+
+def _daily_filter_keys(values, expanded):
+    # A work-qualified chip must not also select every daily occurrence
+    # of its bare character. Preserve the older concept bridge elsewhere.
+    qualified = set()
+    for value in values:
+        tag = canonical_source_key(value)
+        if re.fullmatch(r"[^()]+\([^()]+\)", tag):
+            qualified.update((tag, tag.replace("_(", "(")))
+    return qualified or expanded
 
 
 def _apply_source_tag_filter(query: Query, criteria: SourceTagFilter, *, db: Session | None = None) -> Query:
@@ -729,7 +741,9 @@ def _apply_source_tag_filter(query: Query, criteria: SourceTagFilter, *, db: Ses
 
     condition = _source_tag_condition(tag_keys, provider=criteria.provider)
     from .daily_projection import filtered_ids
-    daily = filtered_ids(db, tag_keys, criteria.provider, tags=True)
+    supplied = (criteria.canonical_tag_key, criteria.normalized_tag)
+    daily_keys = _daily_filter_keys(supplied if any(supplied) else (criteria.observation_key,), tag_keys)
+    daily = filtered_ids(db, daily_keys, criteria.provider, tags=True)
     if daily:
         return query.filter(or_(condition if condition is not None else false(), Media.id.in_(daily)))
     return query.filter(condition if condition is not None else false())

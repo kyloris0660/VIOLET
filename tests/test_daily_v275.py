@@ -15,6 +15,38 @@ from scripts.phase_contracts import ContractRepositoryContext, check_phase_contr
 from scripts.phase_contracts.daily import GATES_275
 
 
+def test_explicit_daily_work_is_not_a_bare_name():
+    from backend.app.services import source_assertion_search_service as search
+    for value in ("薄雪（夜空）", "薄雪_(夜空)", "薄雪 (夜空)"):
+        keys = search._daily_filter_keys({value}, {"薄雪", "薄雪(庭院)"})
+        assert "薄雪(夜空)" in keys
+        assert not {"薄雪", "薄雪(庭院)"} & keys
+    assert search._daily_filter_keys({"薄雪"}, {"薄雪", "薄雪别称"}) == {"薄雪", "薄雪别称"}
+
+
+def test_model_repetition_is_not_a_translation(monkeypatch):
+    from types import SimpleNamespace
+    from backend.app.services import daily_local as local
+    monkeypatch.setattr(local, "dictionary", lambda db, words: ({}, set()))
+    monkeypatch.setattr(local, "is_display_alias_manually_revoked", lambda label: False)
+    same = SimpleNamespace(kind="word", original="浅葱色", status="ready",
+                           result={"display":"浅葱色","origin":"model"})
+    monkeypatch.setattr(local, "queue_terms", lambda db, entries: {"key": same})
+    report = {}
+    known, _, pending = local.lookup(None, ["浅葱色"], work="12345", readings=report)
+    assert not known and not pending
+    assert report["浅葱色"]["status"] == "needs_review"
+    assert "display" not in report["浅葱色"]
+
+
+def test_public_work_names_do_not_merge_homonyms():
+    from backend.app.services import daily_lexicon as lex
+    assert lex.reading("ステラソラ", None, None, [], set())[0] == "星塔旅人"
+    assert lex.reading("ミスティ(ステラソラ)", "ミスティ", "ステラソラ", [], set())[0] == "雾语（星塔旅人）"
+    assert lex.reading("ミスティ(別作)", "ミスティ", "別作", [], set())[0] is None
+    assert lex.reading("NevernessToEverness", None, None, [], set())[0] == "异环"
+
+
 def test_responses_usage_cache_lifetimes_must_reconcile():
     usage = dict(input_tokens=252, output_tokens=125, total_tokens=377,
                  input_tokens_details=dict(cached_tokens=0, cache_write_tokens=0,

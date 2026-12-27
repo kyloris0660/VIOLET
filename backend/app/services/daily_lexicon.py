@@ -43,6 +43,11 @@ TITLES = {
     "崩壊スターレイル":"崩坏星穹铁道", "崩壊:スターレイル":"崩坏星穹铁道", "HonkaiStarRail":"崩坏星穹铁道",
     "崩坏星穹铁道":"崩坏星穹铁道", "アズールレーン":"碧蓝航线", "碧蓝航线":"碧蓝航线",
 }
+# Exact spellings only. Do not infer context for other labels on a page.
+PUBLIC_READINGS = {
+    "NevernessToEverness": "异环", "ステラソラ": "星塔旅人",
+    "ミスティ(ステラソラ)": "雾语（星塔旅人）", "男魔王(ステラソラ)": "男魔王（星塔旅人）",
+}
 # A same-page work tag or an explicit parenthesis is required even for known spellings.
 NAMES = {
     ("ロビン","崩坏星穹铁道"):"知更鸟", ("知更鸟","崩坏星穹铁道"):"知更鸟",
@@ -79,6 +84,8 @@ def needs_context(raw):
 
 
 def reading(raw, base, parenthetical, words, candidates):
+    if raw in PUBLIC_READINGS:
+        return PUBLIC_READINGS[raw], "public_reference", parenthetical
     same_page = {TITLES[w] for w in words if w in TITLES}
     if raw.casefold() in ("zzz","zzzero") and same_page=={"绝区零"} and not parenthetical:
         return "绝区零", "context", "绝区零"

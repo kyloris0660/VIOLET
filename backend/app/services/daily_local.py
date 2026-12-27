@@ -153,6 +153,11 @@ def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=Non
                 detail["relation"]=item.result.get("disposition","needs_review")
             elif (raw not in known and item.result.get("display") and not KANA.search(item.result["display"])
                   and ZH.search(item.result["display"]) and not is_display_alias_manually_revoked(item.result["display"])):
+                if item.result["display"] == raw:
+                    # A repeated Han spelling is not evidence of its language.
+                    detail.update(status="original" if detail["lang"] == "zh-CN" else "needs_review",
+                                  origin="unchanged", reason="unchanged_model")
+                    continue
                 known[raw] = item.result["display"]
                 detail.update(status="translated",display=known[raw],origin=item.result.get("origin","model"))
     if readings is not None:

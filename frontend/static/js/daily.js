@@ -144,7 +144,7 @@
         artist_name:'署名',context:'作品语境',surface:'原词片段',translation:'中文',source_tag:'原词',
         work:'作品关联',character:'角色关联',approved_alias:'有据别名'};
     const origins={lexicon:'插画词典',title:'作品名对照',context:'同页作品语境',static:'内置词典',
-        manual:'人工修正',reviewed:'人工复核',model:'模型',llm:'已有译名',unchanged:'原名'};
+        manual:'人工修正',reviewed:'人工复核',public_reference:'公开名称对照',model:'模型',llm:'已有译名',unchanged:'原名'};
     const displayTerm=(word,name)=>{
         const link=el('a',name||word,'v-link');
         link.href='/?q='+encodeURIComponent(/[\s:]/.test(word)?'"'+word.replaceAll('"','')+'"':word);
@@ -156,6 +156,7 @@
         text.append(displayTerm(original));
         if(info.display) text.append(el('span',' → '),displayTerm(info.display));
         const reason=[info.status==='withdrawn'?'已撤回译名':origins[info.origin]||label(info.status)];
+        if(info.reason==='unchanged_model' && info.status==='needs_review') reason.push('保留原词，译名待核');
         if(info.provider_support==='agrees')reason.push('来源译名一致');
         if(info.provider_support==='different')reason.push('外部译名另存，未采用');
         if(info.relation&&info.relation!=='none') reason.push(label(info.relation));
