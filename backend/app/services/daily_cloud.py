@@ -101,6 +101,34 @@ def allowance(used, size, prior, taken):
     return None
 
 
+def trial_allowed(step, names, release, verified, attempts):
+    """One live canary, then at most ten dispatches including proven missing records.
+
+    A file the provider explicitly cannot locate is not a successful canary.
+    Preserve its debit across releases. Only a new, individually named file may
+    replace it before the first success. No automatic retries during a trial.
+    """
+    if step not in ("one", "ten") or not isinstance(names, list):
+        return False
+    if not 1 <= len(names) <= (1 if step == "one" else 10) or len(attempts) >= 10:
+        return False
+    if not all(isinstance(k, str) and re.fullmatch("[a-f0-9]{64}", k) for k in names):
+        return False
+    if len(set(names)) != len(names):
+        return False
+    previous = set()
+    passed = False
+    for a in attempts:
+        previous.add(a["version"])
+        if a["status"] == "published" and a["release"] == release:
+            passed = True
+        elif not (a["status"] == "failed" and a["missing"] is True):
+            return False
+    if step == "one":
+        return not passed and names[0] not in previous
+    return passed and verified == release and previous.issubset(names)
+
+
 def eligible(db, b, c):
     g = c["options"]
     step = g["cloud_step"]
@@ -108,12 +136,13 @@ def eligible(db, b, c):
     if not limit and g.get("validated_release") != b["release"]:
         return None
     if limit:
-        if not g.get("cloud_trial") or len(g["cloud_trial"])>limit:
-            return None
-        count = sql(db,"SELECT count(*) FROM violet_daily_attempt WHERE release=:r",r=b["release"]).scalar()
-        if count >= limit:
-            return None
-        if step == "ten" and g.get("one_verified") != b["release"]:
+        attempted = sql(db, """SELECT a.version,a.release,a.status,
+             (g.state='blocked' AND g.status='record_unavailable'
+              AND a.receipt->>'provider_result'='record_not_found'
+              AND a.receipt->>'cleaned'='true') missing
+             FROM violet_daily_attempt a LEFT JOIN violet_daily_gap g ON g.version=a.version
+             WHERE a.scope=:s LIMIT 10""", s=b["scope"]).mappings().all()
+        if not trial_allowed(step,g.get("cloud_trial"),b["release"],g.get("one_verified"),attempted):
             return None
     order = "available,first_seen,version" if g.get("cloud_turn",0)%4==3 else (
         "mtime_ns DESC,first_seen" if g.get("cloud_turn",0)%4==2 else
@@ -289,11 +318,14 @@ def discard(db,b,lease,name,folder_id):
     db.commit()
 
 
-def reject(db, gap, lease, why, *, permanent=False, delay=300):
+def reject(db, gap, lease, why, *, permanent=False, delay=300, diagnostic=None):
     db.rollback()
     if lease:
-        updated = sql(db,"""UPDATE violet_daily_attempt SET status=:status,reason=:why,finished=clock_timestamp()
-             WHERE lease=:l AND status='reserved' RETURNING ordinal""",l=lease,why=why,
+        code = (diagnostic or {}).get("winerror")
+        detail = {"winerror":code} if type(code) is int and 0 < code < 65536 else {}
+        updated = sql(db,"""UPDATE violet_daily_attempt SET status=:status,reason=:why,finished=clock_timestamp(),
+             receipt=receipt||CAST(:detail AS jsonb)
+             WHERE lease=:l AND status='reserved' RETURNING ordinal""",l=lease,why=why,detail=pack(detail),
              status="cancelled" if why=="cancelled" else "failed").scalar()
         if updated is None:
             return
@@ -409,8 +441,10 @@ def failure_code(exc):
     code = d.get("winerror") or getattr(exc,"winerror",None)
     if code in (5,395,0x80070005):
         return "access_denied"
-    if code in (362,366,388,389,121,1231,1232,12007,12029):
+    if code in (362,388,404,121,1231,1232,12007,12029):
         return "provider_offline"
+    if code in (366,389,426,398):
+        return {366:"cloud_properties",389:"cloud_request_failed",426:"read_timeout",398:"cancelled"}[code]
     if d.get("reason") in ("cancelled","read_timeout"):
         return d["reason"]
     reason = d.get("message") or str(exc)
@@ -549,7 +583,8 @@ class Lane:
         except (OSError,SourceMetadataError) as exc:
             why = failure_code(exc)
             worker.close()
-            reject(db,gap,lease,why,permanent=why in ("access_denied","cloud_revision_changed","file_changed",
+            reject(db,gap,lease,why,diagnostic=getattr(exc,"diagnostic",None),
+                   permanent=why in ("access_denied","cloud_properties","cloud_revision_changed","file_changed",
                     "provider_mismatch","untrusted_tag","unsafe_ancestor","not_image","pixel_limit"))
             if folder_id:
                 discard(db,b,lease,Path(spec["rel"]).name,folder_id)

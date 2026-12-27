@@ -41,6 +41,7 @@
         translated:'已有译名',original:'保留原词',withdrawn:'已撤回',reused:'沿用已核关系',cannot_link:'不关联',
         manual:'手动停用',published:'已入库',staged:'已下载并校验',downloading:'正在下载',cancelled:'已取消',
         rolling_limit:'达到 24 小时限额', access_denied:'无读取权限',provider_offline:'等待 iCloud 恢复',
+        cloud_request_failed:'云端读取失败',cloud_properties:'云文件属性异常',record_unavailable:'云端找不到该版本',
         historical_gap:'历史漏图',unregistered:'未登记图片',changed:'文件换版',restore:'副本缺失',
         manual_hold:'等待复核',needs_review:'需要复核',interrupted:'中断后待续',stage_review:'暂存待核',
         missing_context:'缺少可核语境',source_changed:'来源版本变化', stage_changed:'暂存校验未通过',
@@ -306,6 +307,7 @@
             ['24 小时次数',amount(cloud.total)+' / 7,000'],
             ['待核 / 未覆盖',amount(scan.needs_review)+' / '+amount(scan.unscanned)]]);
         say('#v-hint',(reasons(cloud.reasons)||'本次扫描没有可派发的下载。')+
+            (cloud.reasons?.record_unavailable?' 云端记录缺失，保留原件和历史记录。原图在本机就绪或出现新版本后将重新核对。':'')+
             (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
         say('#v-bill-message',x.budget.verified?'费用证据有效。':'未启用计费。需项目账务负责人提供可核验的共享月账和有效余额。');
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);

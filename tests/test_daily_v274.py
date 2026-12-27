@@ -21,6 +21,35 @@ from scripts.phase_contracts.daily import GATES_274
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_one_success_before_fanout_and_no_new_allowance_on_release_change():
+    first, second = "a"*64, "b"*64
+    missing = dict(version=first, release="before", status="failed", missing=True)
+    success = dict(version=second, release="now", status="published", missing=False)
+    check = cloud.trial_allowed
+    assert check("one", [first], "now", None, [])
+    assert not check("one", [first,second], "now", None, [])
+    assert not check("one", [first], "now", None, [missing])
+    assert check("one", [second], "now", None, [missing])
+    for status in ("unknown", "staged", "cancelled", "reserved", "failed"):
+        pending = dict(missing,status=status,missing=False)
+        assert not check("one", [second], "now", None, [pending])
+        assert not check("ten", [first,second], "now", "now", [pending,success])
+    assert not check("ten", [first,second], "now", "now", [missing])
+    assert not check("one", [first], "now", None, [success])
+    assert not check("ten", [second], "now", "now", [missing,success])
+    assert not check("ten", [first,second], "now", "before", [missing,success])
+    assert not check("ten", [first,second], "now", "now", [dict(success,release="before")])
+    assert check("ten", [first,second], "now", "now", [missing,success])
+    assert not check("ten", [first,second], "now", "now", [missing]*9+[success])
+    assert not check("one", [second], "now", None, [missing]*10)
+
+
+@pytest.mark.parametrize("code,reason", [(389,"cloud_request_failed"), (388,"provider_offline"),
+    (366,"cloud_properties"),(395,"access_denied"),(426,"read_timeout"),(398,"cancelled")])
+def test_provider_failure_is_not_an_offline_diagnosis(code,reason):
+    assert cloud.failure_code(SourceMetadataError({"winerror":code,"message":"not public"})) == reason
+
+
 def test_revoked_page_does_not_block_local_classification(monkeypatch):
     from backend.app.services import daily_worker as worker
 
