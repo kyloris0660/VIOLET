@@ -3328,6 +3328,53 @@ CONTRACTS['production_pixiv_a1_v1'] = PhaseContract(
     description='从本次备份、恢复、实际 API 生命周期和启动器证据核对原库交付；不授予合并或阶段接受。',
 )
 
+CONTRACTS["daily_library_v276"] = PhaseContract(
+    contract_id="daily_library_v276", contract_version="1", phase_kind="incremental_delivery",
+    required_summary_fields=("candidate_head", "task_sha256", "target_met", "safe_to_merge",
+                             "route_approved", "full_chain_completed", "gates"),
+    db_write_policy="当天试恢后仅增量附表、已入库图片的自有支持及同根增量",
+    provider_policy="仅明确作品的元数据，同根受管水合，排除 HEIC",
+    llm_policy="官方最小公开文本，项目本地双月窗 200 美元",
+    mutation_policy="不整库替换，不改旧归属、人工决定、原图或云保留设置",
+    custom_checks=("daily_library",),
+    description="第 17 版全库来源、检索与历史回归。保留原门槛，未验证项置空。",
+)
+
+CONTRACTS["daily_library_v275"] = PhaseContract(
+    contract_id="daily_library_v275", contract_version="1", phase_kind="incremental_delivery",
+    required_summary_fields=("candidate_head", "task_sha256", "target_met", "safe_to_merge",
+                             "route_approved", "full_chain_completed", "gates"),
+    db_write_policy="当天试恢后限本机既有表，同根增量发布与可恢复写回",
+    provider_policy="仅已知作品元数据，已核准日常根按组验证的受管水合，排除 HEIC",
+    llm_policy="官方最小公开文本，项目本地双月窗 200 美元",
+    mutation_policy="保留原图与云保留设置、人工整理、费用和历史尝试，不整库替换",
+    custom_checks=("daily_library",),
+    description="核对第 14 版分组首例、JFIF、费用、译名与查回。未验证项保留为空。",
+)
+
+CONTRACTS["daily_library_v274"] = PhaseContract(
+    contract_id="daily_library_v274", contract_version="1", phase_kind="incremental_delivery",
+    required_summary_fields=("candidate_head", "task_sha256", "target_met", "safe_to_merge",
+                             "route_approved", "full_chain_completed", "gates"),
+    db_write_policy="隔离试恢后仅按已审迁移及同根增量写入，保留费用和已发布版本",
+    provider_policy="已知作品元数据，同根 Windows 受管水合先 1 再累计 10",
+    llm_policy="仅官方最小文本，月度 200 美元含选型 5 美元",
+    mutation_policy="保留原图与云保留设置、人工整理和旧支持，不整库替换",
+    custom_checks=("daily_library",),
+    description="核对 V27.4 发布、历史漏项、水合、语义、前台与隔离失败证据。未验证项保留为空。",
+)
+
+CONTRACTS["daily_library_v272"] = PhaseContract(
+    contract_id="daily_library_v272", contract_version="1", phase_kind="incremental_delivery",
+    required_summary_fields=("candidate_head", "target_met", "safe_to_merge", "route_approved", "gates"),
+    db_write_policy="隔离试恢通过后限已验证的增量路径",
+    provider_policy="已知作品的 Pixiv 元数据", llm_policy="官方 OpenAI 最小文本与统一月账",
+    mutation_policy="不写原图、真值或全局投影",
+    custom_checks=("daily_library",),
+    description="按本地提交和独立观察复算日常图库交付，保留未验项。",
+)
+
+
 CONTRACTS['production_import_recovery_v1'] = PhaseContract(
     contract_id='production_import_recovery_v1', contract_version='1', phase_kind='production_import_recovery',
     required_summary_fields=('candidate_head','target_met','recovery','validation','safe_to_merge','route_approved'),

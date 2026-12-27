@@ -23,6 +23,12 @@ class Gallery extends BaseGallery {
         if (this.isLoading) return;
 
         this.isLoading = true;
+        this.stopFirstScreen?.();
+        const timing = document.getElementById('v-latency');
+        if (timing) {
+            timing.textContent = '';
+            timing.removeAttribute('title');
+        }
         this.showLoading();
 
         // Clear gallery for new page
@@ -40,6 +46,7 @@ class Gallery extends BaseGallery {
             const contentClassMap = {
                 'anime_unknown': 'anime,unknown',
                 'anime': 'anime',
+                'illustration': 'illustration',
                 'non_anime': 'non_anime',
                 'unknown': 'unknown'
             };
@@ -90,6 +97,7 @@ class Gallery extends BaseGallery {
 
             console.log('Loading gallery:', endpoint, apiParams.toString());
 
+            const start = performance.now();
             const response = await fetch(`${endpoint}?${apiParams.toString()}`, {
                 credentials: 'include'
             });
@@ -100,12 +108,15 @@ class Gallery extends BaseGallery {
             }
 
             const data = await response.json();
+            const received = performance.now();
             this.totalPages = data.pages || 1;
+            window.dispatchEvent(new CustomEvent('violet:results',{detail:{total:data.total ?? data.items?.length ?? 0,empty:!data.items?.length}}));
             this.renderSourceSearchSummary(data, combinedQuery, sourceAssertions, sourceTags, includeSourceNeedsReview);
 
             if (data.items && data.items.length > 0) {
                 this.processTagCounts(data.items);
                 this.renderItems(data.items);
+                this.reportFirstScreen(start, received);
                 await this.renderPopularTags();
                 this.renderPagination();
             } else if (this.currentPage === 1) {
@@ -115,10 +126,71 @@ class Gallery extends BaseGallery {
         } catch (error) {
             console.error('Error loading gallery:', error);
             this.showError(error.message);
+            window.dispatchEvent(new CustomEvent('violet:results',{detail:{error:true}}));
         } finally {
             this.isLoading = false;
             this.hideLoading();
         }
+    }
+
+    reportFirstScreen(start, received) {
+        const box = document.getElementById('v-latency');
+        if (!box || this.currentPage !== 1) return;
+        const grid = this.elements.grid;
+        const requestMs = Math.round(received - start);
+        const rendered = performance.now();
+        const renderMs = Math.round(rendered - received);
+        // Per-view diagnostics only. No identifiers or query strings are retained.
+        let queued = rendered;
+        let delayed = 0;
+        box.textContent = '';
+        box.removeAttribute('title');
+        // The grid is usable only once its visible thumbnails are decoded and painted.
+        // The gallery marks a preview loaded after decode and paint. Coalesce
+        // those changes into one frame instead of polling every thumbnail.
+        let frame;
+        const schedule = () => {
+            if (frame == null) {
+                queued = performance.now();
+                frame = requestAnimationFrame(sample);
+            }
+        };
+        const changes = new MutationObserver(schedule);
+        const stop = () => {
+            changes.disconnect();
+            clearTimeout(deadline);
+            if (frame != null) cancelAnimationFrame(frame);
+            window.removeEventListener('resize', schedule);
+            document.removeEventListener('scroll', schedule, true);
+            this.stopFirstScreen = null;
+        };
+        const sample = () => {
+            frame = null;
+            if (!box.isConnected || !grid.isConnected) return stop();
+            const tick = performance.now();
+            delayed += Math.max(0, tick - queued - 25);
+            const images = [...grid.querySelectorAll('.gallery-item img')].filter(img => {
+                const rect = img.getBoundingClientRect();
+                return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+            });
+            const pending = !images.length || images.some(img => !img.classList.contains('loaded'));
+            if (pending && tick - start < 20000) return;
+            stop();
+            const missing = images.filter(img => !img.naturalWidth || img.src.includes('/no-thumbnail')).length;
+            const result = pending ? '等候缩略图' : missing ? missing+' 张预览不可用' :
+                '首屏 '+Math.round(performance.now()-start)+' ms';
+            box.textContent = '请求 '+requestMs+' ms · '+result;
+            const loaded = images.filter(img => img.complete && img.naturalWidth > 0 &&
+                img.classList.contains('loaded') && !img.src.includes('/no-thumbnail')).length;
+            box.title = '列表渲染 '+renderMs+' ms · 等待可见预览 '+Math.round(tick-rendered)+
+                ' ms（含调度延后约 '+Math.round(delayed)+' ms）· 已载入 '+loaded+'/'+images.length;
+        };
+        const deadline = setTimeout(schedule, Math.max(0, 20001 - (rendered-start)));
+        this.stopFirstScreen = stop;
+        changes.observe(grid, {subtree:true, attributes:true, attributeFilter:['class']});
+        window.addEventListener('resize', schedule);
+        document.addEventListener('scroll', schedule, true);
+        schedule();
     }
 
     renderItems(items) {
@@ -229,8 +301,8 @@ class Gallery extends BaseGallery {
             return query ? `/?${query}` : '/';
         };
 
-        const title = window.i18n.t('media.source_layer.active_search_title');
-        const note = window.i18n.t('media.source_layer.active_search_note');
+        const title = '当前条件';
+        const note = '同时匹配以下条件，点选任一条件可移除。';
         const sourceConceptLabel = window.i18n.t('media.source_layer.source_concepts');
         const expansionLabel = window.i18n.t('media.source_layer.search_expansion_label');
         const reviewHintLabel = window.i18n.t('media.source_layer.needs_review_hint');
@@ -290,9 +362,9 @@ class Gallery extends BaseGallery {
             </div>
             <div class="tag-list">
                 ${chips.map(chip => `
-                    <a href="${removeUrl(chip)}" class="tag selected-search-chip ${chip.className}" title="${this.escapeHtml(window.i18n.t('media.source_layer.remove_selected'))}">
+                    <a href="${removeUrl(chip)}" aria-label="移除 ${this.escapeHtml(chip.label)}" class="tag selected-search-chip ${chip.className}" title="${this.escapeHtml(window.i18n.t('media.source_layer.remove_selected'))}">
                         <span>${this.escapeHtml(chip.label)}</span>
-                        <span class="selected-search-chip-x">x</span>
+                        <span class="selected-search-chip-x" aria-hidden="true">×</span>
                     </a>
                 `).join('')}
             </div>

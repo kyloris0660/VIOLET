@@ -106,32 +106,7 @@ class Blombooru {
             this.setRatingFilter(savedRating);
         }
 
-        // Check albums visibility
-        this.checkAlbumsVisibility();
-    }
-
-    async checkAlbumsVisibility() {
-        const navItem = document.getElementById('nav-albums-item');
-        if (!navItem) return;
-
-        try {
-            // Only check if we're not already on an albums page (to avoid flickering if we are)
-            if (!window.location.pathname.startsWith('/album')) {
-                const response = await fetch('/api/albums?limit=100&root_only=true');
-                if (response.ok) {
-                    const data = await response.json();
-                    const hasContent = data.items && data.items.some(album => album.media_count > 0);
-
-                    if (!hasContent) {
-                        navItem.style.display = 'none';
-                    } else {
-                        navItem.style.display = 'block';
-                    }
-                }
-            }
-        } catch (error) {
-            console.error('Error checking albums visibility:', error);
-        }
+        // Albums remain reachable even when there are no nonempty top-level albums.
     }
 
     setupEventListeners() {
@@ -346,17 +321,16 @@ class Blombooru {
         const searchInput = document.getElementById('search-input');
         const searchInputMobile = document.getElementById('search-input-mobile');
 
-        // Get query from whichever input has a value (prioritize desktop, then mobile)
-        const query = (searchInput && searchInput.value.trim()) ||
-            (searchInputMobile && searchInputMobile.value.trim()) ||
-            '';
-
-        if (query) {
-            window.location.href = `/?q=${encodeURIComponent(query)}`;
-        } else {
-            // If no query, just go to home
-            window.location.href = '/';
+        const input = searchInput?.getClientRects().length ? searchInput : searchInputMobile;
+        const query = input?.value.trim() || '';
+        const params = new URLSearchParams();
+        if (query) params.set('q', query);
+        if (location.pathname === '/') {
+            for (const [k,v] of new URLSearchParams(location.search)) {
+                if (['sort','order'].includes(k)) params.set(k,v);
+            }
         }
+        location.href = params.size ? '/?' + params : '/';
     }
 
     async performRandomSearch() {

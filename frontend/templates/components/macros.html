@@ -88,6 +88,7 @@
     ('all', t('gallery.content_class.all')),
     ('anime_unknown', t('gallery.content_class.anime_unknown')),
     ('anime', t('gallery.content_class.anime')),
+    ('illustration', '插画'),
     ('non_anime', t('gallery.content_class.non_anime')),
     ('unknown', t('gallery.content_class.unknown'))
 ] %}
@@ -110,7 +111,7 @@
 {% macro _content_class_options(options, location='desktop', padding='py-1') %}
 {% for value, label in options %}
 <label class="flex-1">
-    <input type="radio" name="content_class_filter_{{ location }}" value="{{ value }}" class="hidden content-class-filter-input">
+    <input type="radio" name="content_class_filter_{{ location }}" value="{{ value }}" class="v-radio content-class-filter-input">
     <span
         class="block text-center px-3 {{ padding }} border-1 cursor-pointer bg hover:border-primary transition-colors content-class-filter-label">
         {{ label }}
@@ -290,7 +291,7 @@ location='desktop') %}
 
 {# Sidebar Container #}
 {% macro sidebar_start() %}
-<div class="xl:col-span-1 lg:col-span-1">
+<div class="v-sidebar xl:col-span-1 lg:col-span-1">
     <div class="surface p-3 border top-4">
         {% endmacro %}
 

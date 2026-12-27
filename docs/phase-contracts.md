@@ -64,10 +64,12 @@ outside the automated contract.
 
 ## Current Phase Boundary
 
-<!-- CURRENT_PHASE: PIXIV-SOURCE-FIXES -->
+<!-- CURRENT_PHASE: A3-DAILY-LIBRARY -->
 
-本次为独立代码维护，仅检查来源解析与分组行为。没有新的阶段达标、生产放行或路线批准。
-PR #153 继续适用原验收条件。以下各阶段说明、授权与结果仅适用于对应历史版本。
+PR #154 已合并。V27.6 在 #155 按全库图片逐图核对和增补来源，独立检索与纠错，保留云端补入及预算边界。
+保留 V27.5 的 20/21、104/105 和历史首例定义。当前阶段契约为 `daily_library_v276`，统一入口 `scripts/check_phase_contract.py` 使用
+`--repo-root` 和 `--daily-evidence`。运行与回切见 docs/plans/daily-library.md。
+PR #153 冻结原替换，保持开放。下列历史授权仅适用于各自版本。
 
 ### 已合并的 PR #152
 

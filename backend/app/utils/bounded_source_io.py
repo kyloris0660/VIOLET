@@ -36,6 +36,35 @@ def _worker_main(conn):
                         entries.close()
                     entries = os.scandir(args[0])
                     result = None
+                elif op == "scan_page":
+                    from .daily_io import page
+                    result = page(entries, 512)
+                elif op == "daily_open":
+                    from .daily_handles import Win
+                    if entries is not None:
+                        entries.close()
+                    entries = Win().pages(*args[:3], lineage=args[3])
+                    result = None
+                elif op == "daily_page":
+                    result = next(entries, [])
+                elif op == "daily_provider":
+                    from .daily_handles import root_provider
+                    result = root_provider(*args)
+                elif op == "daily_placeholder":
+                    from .daily_handles import Win
+                    result = Win().preview(*args)
+                elif op == "daily_pull":
+                    from .daily_handles import Win
+                    result = Win().pull(*args[:3], bound=args[3])
+                elif op == "daily_root":
+                    from .daily_io import root_identity
+                    result = root_identity(*args)
+                elif op == "daily_check":
+                    from .daily_io import check_path
+                    result = str(check_path(**args[0])[0])
+                elif op == "daily_hash":
+                    from .daily_io import local_digest
+                    result = local_digest(args[0])
                 elif op == "scan_next":
                     entry = next(entries, None)
                     if entry is None:
@@ -54,9 +83,10 @@ def _worker_main(conn):
                     result = getattr(Path(args[0]), op)()
                     if op == "resolve":
                         result = str(result)
-                elif op == "scannable":
+                elif op in ("scannable", "daily_scannable"):
                     from .local_library_scanner import _is_scannable_file_unbounded
-                    result = _is_scannable_file_unbounded(Path(args[0]), hydrated_only=args[1], max_bytes=args[2])
+                    result = _is_scannable_file_unbounded(Path(args[0]), hydrated_only=args[1], max_bytes=args[2],
+                                                            daily=op=="daily_scannable")
                 elif op == "cloud_only":
                     from .local_library_scanner import _is_cloud_only_unbounded
                     result = _is_cloud_only_unbounded(Path(args[0]))
@@ -94,7 +124,7 @@ class SourceIOWorker:
                 raise RuntimeError("source_metadata_worker_could_not_be_terminated")
             process.close()
 
-    def call(self, op, *args, timeout=DEFAULT_TIMEOUT):
+    def call(self, op, *args, timeout=DEFAULT_TIMEOUT, cancelled=None):
         started = time.monotonic()
         timeout = max(0.001, float(timeout))
         try:
@@ -113,6 +143,13 @@ class SourceIOWorker:
                 finally:
                     child.close()
             self.conn.send((op, args))
+            if cancelled is not None:
+                while time.monotonic() < started + timeout:
+                    if self.conn.poll(min(.25, max(0, started+timeout-time.monotonic()))):
+                        break
+                    if cancelled():
+                        self.close()
+                        raise SourceMetadataError({"reason": "cancelled", "worker_terminated": True})
             if not self.conn.poll(max(0, timeout - (time.monotonic() - started))):
                 pid = self.process.pid
                 self.close()

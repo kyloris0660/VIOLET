@@ -888,6 +888,19 @@ def _profile_to_env(profile: Mapping[str, Any], *, repo_root: Path = ROOT) -> di
         profile_env[flag] = "false"
     for flag in DANGEROUS_PRODUCTION_FLAGS:
         profile_env[flag] = "false"
+    # The separately approved daily process is opt-in for exactly this pinned checkout.
+    # A legacy or absent profile must keep its previous behavior.
+    daily_config = repo_root / ".local_manifests" / "production_launcher" / "daily-runtime.json"
+    if daily_config.is_file() and profile.get("candidate_head"):
+        profile_env.update({
+            "VIOLET_DAILY_RUNTIME": "managed-v276",
+            "VIOLET_DAILY_RELEASE": str(profile["candidate_head"]),
+            "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
+            "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",
+            "TAG_TRANSLATION_LLM_ENABLED": "false",
+            "TAG_TRANSLATION_LLM_FALLBACK_ENABLED": "false",
+            "TAG_TRANSLATION_LLM_FALLBACK_API_KEY": "",
+        })
     return profile_env
 
 

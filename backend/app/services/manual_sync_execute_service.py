@@ -1,6 +1,6 @@
-"""S3A-M1 guarded manual sync execution.
+"""Guarded manual sync execution and shared import core.
 
-This module is deliberately manual-only. It never schedules itself, never
+Manual entry requires its original confirmation. This module never schedules itself, never
 starts from application startup, and never mutates source files.
 """
 
@@ -297,7 +297,20 @@ def _manual_sync_execute_db_run_active(db: Optional[Session] = None) -> bool:
     )
 
 
+def _take_import_admission(db):
+    if not isinstance(db, Session):
+        return
+    from .daily import admission
+    try:
+        admission(db)
+    except RuntimeError as exc:
+        if str(exc) != "sync_busy":
+            raise
+        raise ManualSyncExecuteError("sync_busy", "日常任务正在结算，请稍后重试。", status_code=409) from exc
+
+
 def assert_manual_sync_execute_inactive_for_ai_job(db: Optional[Session] = None) -> None:
+    _take_import_admission(db)
     if is_manual_sync_execute_active() or _manual_sync_execute_db_run_active(db):
         raise ManualSyncExecuteError(
             "manual_sync_execute_active_blocks_ai_job",
@@ -307,6 +320,7 @@ def assert_manual_sync_execute_inactive_for_ai_job(db: Optional[Session] = None)
 
 
 def assert_manual_sync_execute_inactive_for_classification_job(db: Optional[Session] = None) -> None:
+    _take_import_admission(db)
     if is_manual_sync_execute_active() or _manual_sync_execute_db_run_active(db):
         raise ManualSyncExecuteError(
             "manual_sync_execute_active_blocks_classification_job",
@@ -870,7 +884,9 @@ def create_manual_sync_execute_run(
             "Another manual sync execute run is active.",
             status_code=409,
         )
+    _take_import_admission(db)
     _recover_stale_manual_sync_execute_runs(db)
+    _take_import_admission(db)
     active_run = _find_active_manual_sync_execute_run(db)
     if active_run is not None:
         raise ManualSyncExecuteError(
@@ -1101,6 +1117,8 @@ def _recover_stale_manual_sync_execute_runs(db: Session, *, now: Optional[dateti
     )
     recovered: List[int] = []
     for stale in stale_runs:
+        if stale.mode == "daily_managed" or stale.id == _active_execute_run_id:
+            continue
         if not _is_stale_active_run(stale, now=current):
             continue
         recovered.append(int(stale.id))
@@ -1412,6 +1430,8 @@ def _shared_storage_failure(exc):
     import errno
     if (getattr(exc, "diagnostic", None) or {}).get("shared_dependency") == "source_worker_start":
         return "execution_dependency_unavailable"
+    if (getattr(exc, "diagnostic", None) or {}).get("stage") in {"source_copy", "source_stat", "source_hash"}:
+        return None
     # ENOSPC and EDQUOT from the target copy are explicit common failures.
     if isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, getattr(errno, "EDQUOT", 122)}:
         return "systemic_storage_unavailable"
@@ -1648,12 +1668,17 @@ def _ensure_wd_tagger_model_cache_only() -> tuple[bool, Optional[str]]:
 def _copy_and_import_media(db: Session, source_file: Path, *, expected_hash=None) -> tuple[int, int]:
     settings.ORIGINAL_DIR.mkdir(parents=True, exist_ok=True)
     unique_filename = get_unique_filename(settings.ORIGINAL_DIR, source_file.name)
+    proof = db.info.get("daily_source_proof") if isinstance(db, Session) else None
+    if proof and source_file.suffix.lower()==".jfif" and unique_filename.lower()==source_file.name.lower():
+        # Retain the exact safe name including its original JFIF casing.
+        unique_filename = source_file.name
     destination = settings.ORIGINAL_DIR / unique_filename
     copied = False
     try:
         from ..utils.bounded_source_copy import copy_source
         copy_source(source_file, destination,
-            timeout_seconds=max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)), expected_hash=expected_hash)
+            timeout_seconds=max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)), expected_hash=expected_hash,
+            **({"proof": proof} if proof else {}))
         copied = True
         bytes_copied = destination.stat().st_size
         media = process_and_save_media(
@@ -2050,7 +2075,7 @@ def _manual_sync_skipped_localization_result(
 
 
 @with_source_io
-def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
+def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Dict[str, Any]:
     global _active_execute_run_id
 
     run = db.get(DynamicSyncRun, run_id)
@@ -2099,13 +2124,16 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
             )
         root_path = validate_source_root_path(root.root_path)
         persisted_plan = execute_payload.get("plan") or {}
-        _verify_execute_recheck(
-            db=db,
-            plan=persisted_plan,
-            expected_plan_hash=str(request.get("expected_plan_hash") or ""),
-            hydrated_only=bool(request.get("hydrated_only", True)),
-            production_acceptance_approved=bool(request.get("production_acceptance_approved")),
-        )
+        if run.mode == "daily_managed" or daily_lease is not None:
+            from .daily_sync import verify_lease
+            verify_lease(db, daily_lease, run, root, execute_payload)
+        else:
+            _verify_execute_recheck(
+                db=db, plan=persisted_plan,
+                expected_plan_hash=str(request.get("expected_plan_hash") or ""),
+                hydrated_only=bool(request.get("hydrated_only", True)),
+                production_acceptance_approved=bool(request.get("production_acceptance_approved")),
+            )
         private_items = _order_manual_sync_execute_plan_items(list(execute_payload.get("private_plan_items") or []))
         if not private_items and int((persisted_plan.get("counts") or {}).get("total_seen") or 0) > 0:
             raise ManualSyncExecuteError(
@@ -2226,6 +2254,12 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
             return f"media-{media_id}" if media_id > 0 else "media-unknown"
 
         for plan_item in private_items:
+            proof = None
+            if daily_lease:
+                if not daily_lease.active(db):
+                    run.status = "cancelled"
+                    break
+                proof = daily_lease.proof(plan_item)
             if _is_cancel_requested(run_id):
                 run.status = "cancelled"
                 break
@@ -2323,8 +2357,16 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                 }
             else:
                 try:
-                    source_file = _safe_source_file(root_path, relative_path)
-                    rel, preflight_reason = _relative_identity_and_preflight_reason(root_path, source_file)
+                    if proof:
+                        source_file = Path(source_io("daily_check", proof))
+                    else:
+                        source_file = _safe_source_file(root_path, relative_path)
+                    if daily_lease and daily_lease.stage:
+                        # This one verified private copy belongs to the original
+                        # relative path in the internal plan.
+                        rel, preflight_reason = relative_path, None
+                    else:
+                        rel, preflight_reason = _relative_identity_and_preflight_reason(root_path, source_file)
                     if not source_io("is_file", str(source_file)):
                         item_failure_reason = "source_missing"
                     else:
@@ -2332,7 +2374,8 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                         item_failure_reason = _manual_public_reason_code(preflight_reason)
                         if item_failure_reason is None and (is_import_work_item or is_retry_source_work_item):
                             item_failure_reason = _manual_public_reason_code(
-                                _is_scannable_file(source_file, hydrated_only=request_hydrated_only)
+                                source_io("daily_scannable", str(source_file), True, settings.SCAN_MAX_FILE_SIZE_MB*1024*1024)
+                                if daily_lease else _is_scannable_file(source_file, hydrated_only=request_hydrated_only)
                             )
                         expected_hash = str(plan_item.get("content_hash") or "")
                         if (
@@ -2357,7 +2400,7 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                                 item_failure_reason = "content_changed_after_plan"
                         should_verify_content = is_import_work_item or is_retry_source_work_item or bool(expected_hash)
                         stored_hash = _stored_hash_for_version(planned_source_item, metadata)
-                        if (item_failure_reason is None and stored_hash
+                        if (not daily_lease and item_failure_reason is None and stored_hash
                                 and planned_source_item.media_id is None):
                             linked = db.query(Media).filter(Media.hash == stored_hash).first()
                             if linked is not None and lifecycle_app_media_exists(linked, storage_root=settings.STORAGE_ROOT):
@@ -2372,10 +2415,15 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                                 db.commit()
                                 continue
                         if item_failure_reason is None and should_verify_content:
-                            current_hash, hash_reason = _calculate_manual_plan_file_hash(
-                                source_file,
-                                max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)),
-                            )
+                            if proof:
+                                current_hash = source_io("daily_hash", proof,
+                                    timeout=max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)))
+                                hash_reason = None
+                            else:
+                                current_hash, hash_reason = _calculate_manual_plan_file_hash(
+                                    source_file,
+                                    max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)),
+                                )
                             item_failure_reason = _manual_public_reason_code(hash_reason)
                             if getattr(hash_reason, "diagnostic", None):
                                 metadata["private_diagnostic"] = dict(hash_reason.diagnostic)
@@ -2388,7 +2436,10 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                 except OSError as exc:
                     item_failure_reason = "read_error"
                     metadata["private_diagnostic"] = getattr(exc, "diagnostic", None) or exception_detail(exc, stage="source_metadata")
-                    item_failure_reason = metadata["private_diagnostic"].get("reason") or item_failure_reason
+                    if daily_lease and metadata["private_diagnostic"].get("message")=="jfif_invalid_jpeg":
+                        item_failure_reason = "image_verify_failed"
+                    else:
+                        item_failure_reason = metadata["private_diagnostic"].get("reason") or item_failure_reason
                 except Exception as exc:
                     item_failure_reason = "read_error"
                     metadata["private_diagnostic"] = exception_detail(exc, stage="source_validation")
@@ -2536,6 +2587,13 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
             existing_media = None
             if current_content_hash:
                 existing_media = db.query(Media).filter(Media.hash == str(current_content_hash)).first()
+            if daily_lease:
+                if not daily_lease.active(db) or (daily_lease.stage and not daily_lease.stage["check"]()):
+                    run.status = "cancelled"
+                    break
+                if existing_media is not None:
+                    from .daily_cloud import ensure_copy
+                    ensure_copy(existing_media, source_file, proof, current_content_hash)
             if existing_media is not None and lifecycle_app_media_exists(existing_media, storage_root=settings.STORAGE_ROOT):
                 _bind_existing_media(db, run=run, item=item, media=existing_media, metadata=metadata)
                 if not source_item_downstream_complete(item):
@@ -2579,9 +2637,18 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
                     item=item,
                     metadata={**import_metadata, "import": {"status": "in_progress"}},
                 )
+                if daily_lease:
+                    from .daily import change
+                    change(db, plan_item["version"], content_hash=current_content_hash, source_item_id=item.id)
                 db.commit()
                 try:
-                    media_id, bytes_copied = _copy_and_import_media(db, source_file, expected_hash=current_content_hash)
+                    if proof:
+                        db.info.update(daily_import_version=plan_item["version"], daily_source_proof=proof)
+                    try:
+                        media_id, bytes_copied = _copy_and_import_media(db, source_file, expected_hash=current_content_hash)
+                    finally:
+                        db.info.pop("daily_import_version", None)
+                        db.info.pop("daily_source_proof", None)
                 except MediaCommittedError as exc:
                     from .media_commit_boundary import recover_committed_media
                     saved = recover_committed_media(db, exc, expected_hash=current_content_hash)
@@ -2699,6 +2766,21 @@ def execute_manual_sync_run(db: Session, *, run_id: int) -> Dict[str, Any]:
             if stop_reason:
                 break
 
+        if daily_lease:
+            # Downstream work is durable and independently retryable by source
+            # version. Never enter the interactive translation fallback.
+            run.failed_items = int(counts["failed"])
+            run.pending_import_items = len(private_items) - processed_plan_items
+            run.new_items = len(imported_media_ids)
+            if run.status != "cancelled":
+                run.status = "failed" if stop_reason else (
+                    "completed_with_failures" if run.failed_items else "completed_with_followup_required")
+            run.error_message = stop_reason
+            run.finished_at = _utcnow()
+            _update_execute_summary(run, status=run.status, current_stage="import", outcome_counts=dict(counts),
+                remaining_work_reason=stop_reason, imported_media_ids=imported_media_ids)
+            db.commit()
+            return {"status": run.status, "stop_reason": stop_reason, "counts": dict(counts)}
         if run.status == "cancelled" and stop_reason is None:
             stop_reason = "cancelled"
         remaining_plan_items = private_items[processed_plan_items:]

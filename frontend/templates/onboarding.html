@@ -9,7 +9,9 @@
 
 {% block content %}
 <div class="container mx-auto px-4 my-4 max-w-2xl">
-    <div class="surface p-8 border">
+    <div class="surface p-8 border v-account">
+        <img src="/static/img/violet-logo.png" class="v-mark" alt="" width="52" height="52">
+        <p class="v-caption">V.I.O.L.E.T.　/　首次设置</p>
         <h1 class="text-xl font-bold mb-4">{{ t('onboarding.welcome', app_name=app_name) }}</h1>
         <p class="text-xs text-secondary mb-6">{{ t('onboarding.setup_intro') }}</p>
 

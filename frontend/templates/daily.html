@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}同步中心 · {{ app_name }}{% endblock %}
+{% block content %}
+<div id="v-sync" class="container mx-auto px-4 py-4">
+    <header class="v-page-heading">
+        <div><h1>同步中心</h1><span id="v-root"></span></div>
+        <a class="v-subtle" href="/">返回图库 →</a>
+    </header>
+    <div id="v-message" class="v-alert" role="alert" hidden></div>
+    <section class="v-summary surface border" aria-labelledby="v-state">
+        <div class="v-wrap">
+            <div>
+                <div class="v-live"><span class="v-dot"></span><h2 id="v-state" role="status">正在读取进度…</h2></div>
+                <p id="v-time" class="v-muted"></p>
+            </div>
+            <div class="v-actions" id="v-actions" hidden>
+                <button type="button" class="v-action v-strong" data-action="pause">暂停</button>
+                <button type="button" class="v-action" data-action="check">立即检查</button>
+            </div>
+        </div>
+        <div id="v-metrics" class="v-metrics"></div>
+        <p id="v-coverage"></p>
+        <div id="v-library" hidden>
+            <p id="v-library-counts"></p>
+            <p id="v-library-terms" class="v-muted"></p>
+        </div>
+        <p id="v-remains" class="v-muted"></p>
+        <progress id="v-progress" max="1" value="0" aria-label="入库进度"></progress>
+        <div class="v-wrap v-muted"><span id="v-eta"></span><span id="v-latest"></span></div>
+    </section>
+    <div class="v-columns">
+        <section class="v-items" aria-label="同步结果">
+            <div class="v-toolbar">
+                <div id="v-tabs" class="v-actions" aria-label="筛选来源版本">
+                    <button type="button" data-filter="all">全部</button>
+                    <button type="button" data-filter="round">本轮新图</button>
+                    <button type="button" data-filter="new">历次新图</button>
+                    <button type="button" data-filter="duplicate">已去重</button>
+                    <button type="button" data-filter="source">有来源</button>
+                    <button type="button" data-filter="searchable">可检索</button>
+                    <button type="button" data-filter="pending">处理中</button>
+                    <button type="button" data-filter="translation">待补词</button>
+                    <button type="button" data-filter="attention">异常</button>
+                </div>
+                <button type="button" class="v-link" id="v-retry" data-action="retry" hidden>重试可恢复项</button>
+            </div>
+            <div id="v-list" aria-busy="true"></div>
+            <div class="v-wrap v-pages">
+                <button type="button" class="v-action" id="v-prev" disabled>上一页</button>
+                <span id="v-number" aria-live="polite"></span>
+                <button type="button" class="v-action" id="v-next" disabled>下一页</button>
+            </div>
+        </section>
+        <aside class="v-stack">
+            <section class="surface border">
+                <h2>处理范围</h2>
+                <dl id="v-settings"></dl>
+                <p class="v-muted">仅补核准目录中的缺图，保留云端原件和保留设置。只获取已知作品元数据。</p>
+                <div class="v-actions"><button class="v-action" type="button" id="v-online"></button></div>
+                <button type="button" id="v-disable" data-action="disable" hidden>关闭自动同步</button>
+            </section>
+            <section class="surface border">
+                <h2>iCloud 按需下载</h2>
+                <dl id="v-hydration"></dl>
+                <p id="v-hint" class="v-muted"></p>
+                <div class="v-actions"><button class="v-action" id="v-cloud" type="button"></button></div>
+            </section>
+            <section class="surface border">
+                <h2>本月模型费用</h2>
+                <div id="v-budget"></div>
+                <p class="v-muted" id="v-bill-message"></p>
+                <div class="v-actions"><button class="v-action" type="button" id="v-paid" data-action="paid-off">停用付费</button></div>
+                <p class="v-muted">每月最多 200 美元。项目额度不代表账户余额。停用付费后仍可使用已有译名和本地词典。</p>
+            </section>
+            <details class="v-fallback surface border">
+                <summary>诊断与手动补救</summary>
+                <dl id="v-diagnostics"></dl>
+                <a href="/admin?tab=content#dynamic-library-sync-section" class="v-link">打开管理工具 →</a>
+            </details>
+        </aside>
+    </div>
+</div>
+{% endblock %}

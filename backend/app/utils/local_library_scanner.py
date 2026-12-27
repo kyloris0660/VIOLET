@@ -229,7 +229,7 @@ def _is_scannable_file(file_path: Path, *, hydrated_only: bool = True) -> str | 
     return _is_scannable_file_unbounded(file_path, hydrated_only=hydrated_only)
 
 
-def _is_scannable_file_unbounded(file_path: Path, *, hydrated_only: bool = True, max_bytes=None) -> str | None:
+def _is_scannable_file_unbounded(file_path: Path, *, hydrated_only: bool = True, max_bytes=None, daily=False) -> str | None:
     """Return None if the file is scannable, or a skip-reason string."""
     if file_path.is_symlink():
         return "symlink"
@@ -243,7 +243,7 @@ def _is_scannable_file_unbounded(file_path: Path, *, hydrated_only: bool = True,
     if file_path.suffix.lower() in SKIP_EXTENSIONS:
         return "icloud_placeholder"
 
-    if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+    if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS and not (daily and file_path.suffix.lower() == ".jfif"):
         return "unsupported_extension"
 
     if hydrated_only and _is_cloud_only(file_path):

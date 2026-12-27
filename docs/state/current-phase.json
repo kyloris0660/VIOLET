@@ -217,12 +217,12 @@
       "operator": "执行代理依据项目所有者授权完成"
     }
   ],
-  "phase_id": "PIXIV-SOURCE-FIXES",
-  "branch": "codex/pixiv-source-resolution-fixes",
-  "accepted_mainline_base": "2b742ca3e49d4b7d361300e98e0b2d9c1a0eb63d",
-  "previous_phase_pr_number": 152,
+  "phase_id": "A3-DAILY-LIBRARY",
+  "branch": "codex/a3-daily-library",
+  "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
+  "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "SOURCE_FIXES_ONLY_A2_RELEASE_FROZEN",
+  "current_status": "A3_V276_REVIEW",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
@@ -231,23 +231,50 @@
     "route_approved": false
   },
   "authorities": {
-    "production": false,
-    "additive_migration": false,
-    "source_read": false,
-    "import_copy": false,
-    "bounded_existing_downstream": false,
+    "production": "managed_after_rehearsal",
+    "additive_migration": "source_survey_edge_support_only",
+    "source_read": "one_registered_root_ready_and_managed_hydration",
+    "import_copy": "small_batch_then_verified_paths",
+    "bounded_existing_downstream": "linked_only",
     "merge": false,
     "push_main": false,
     "additional_reviewer": false,
     "pixiv_apply": false,
     "new_provider": false,
     "original_file_mutation": false,
-    "provider_network": false,
-    "llm": false,
+    "provider_network": "known_pixiv_metadata",
+    "llm": "official_openai_minimal_text_200_usd_combined",
     "truth_mutation": false,
-    "auto_sync": false
+    "auto_sync": "verified_app_lifetime_until_disabled",
+    "cloud_read": {
+      "default": false,
+      "rollout": "evidence_by_group",
+      "max_inflight": 2,
+      "rolling_hours": 24,
+      "bytes": 32000000000,
+      "items": 7000,
+      "attempts_per_version": 3,
+      "min_free_per_volume": 50000000000
+    },
+    "daily_formats": {
+      "jfif": "verified_jpeg",
+      "heic": "count_only"
+    },
+    "project_usd": {
+      "estimated_review_above": 100,
+      "month": 200,
+      "windows": [
+        "beijing",
+        "utc"
+      ]
+    },
+    "existing_source_review": "all_library_images_incremental_known_works_only"
   },
   "durable_links": [
+    {
+      "label": "日常更新与回切",
+      "path": "docs/plans/daily-library.md"
+    },
     {
       "label": "实施与恢复方案",
       "path": "docs/plans/production-import-recovery.md"
@@ -273,5 +300,14 @@
       "path": "docs/roadmap/current-mainline-roadmap.md"
     }
   ],
-  "updated_at": "2026-12-26"
+  "updated_at": "2026-12-27",
+  "continuation_of": "02dfe753c2ac4724bea064e6b79de58f7b5f6bbc",
+  "private_site_version": 17,
+  "rollback_release": "972d9760fc9b677dbde7505c0cceeb1bd98f8d02",
+  "execution_plan_sha256": "52af27f6161b8c85f3b81cbbcf77898a886f09e906a33ba480e92bdbe174addc",
+  "execution_window": {
+    "agent_max_minutes": 240,
+    "handoff_minutes": 15,
+    "pause": "confirmed_openai_transport_until_owner_resume"
+  }
 }

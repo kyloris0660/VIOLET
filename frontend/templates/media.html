@@ -103,6 +103,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
         <!-- Media Content -->
         <div class="lg:col-span-3 flex flex-col gap-4">
+            <div class="v-detail-nav"><a href="/" id="v-return">← 返回图库</a><span>← → 切换　·　点图放大</span></div>
             <!-- Parent/Sibling Media -->
             <div id="hierarchy-media-section" class="surface border" style="display: none;">
                 <button type="button" id="hierarchy-media-toggle"
@@ -158,6 +159,7 @@
 
         <!-- Sidebar -->
         <div class="lg:col-span-1 flex flex-col gap-4">
+            {% if is_admin(request) %}<aside id="v-proof" class="surface border v-proof" hidden></aside>{% endif %}
             <!-- Information -->
             <div class="surface p-3 border">
                 <h3 class="text-sm font-bold mb-3 pb-2 border-b">{{ t('common.information') }}</h3>
@@ -212,6 +214,7 @@
                     </button>
                 </div>
                 <div id="source-layer-container" class="source-layer-container mb-3 pb-3 border-b" style="display: none;"></div>
+                <h3 class="v-subheading">本地标签</h3>
                 <div id="tags-container" class="mb-2"></div>
 
                 <!-- Edit Tags (Admin Mode Only) -->

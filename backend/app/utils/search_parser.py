@@ -211,6 +211,14 @@ def invalidate_translation_cache():
 
 TOKEN_PATTERN = re.compile(r'(-?)(?:([a-zA-Z0-9_]+):)?("[^"]*"|[^\s"]+)')
 
+class _TranslatedTerm(str):
+    """Keep the typed source spelling when a dictionary resolves an ordinary tag."""
+    def __new__(cls, canonical, surface=None):
+        value = super().__new__(cls, canonical)
+        value.surface = surface or canonical
+        return value
+
+
 def parse_search_query(query_string: str, db: Session | None = None) -> Dict[str, Any]:
     """
     Parses a Danbooru-style search query string into a structured dictionary.
@@ -241,6 +249,8 @@ def parse_search_query(query_string: str, db: Session | None = None) -> Dict[str
             result['meta'][key].append({'value': value, 'negated': is_negated})
         else:
             resolved = resolve_zh_alias(value, db=db)
+            if resolved != value:
+                resolved = _TranslatedTerm(resolved, value)
             if not was_quoted and ('*' in resolved or '?' in resolved):
                 if is_negated:
                     result['tags']['wildcards'].append(('exclude', resolved))
