@@ -219,11 +219,12 @@
             for (const x of a.sources) {
                 const heading=el('h3','Pixiv · '+x.work+' / p'+x.page,'v-subheading');
                 proof.append(heading);
+                if(x.legacy) proof.append(el('small','历史有效绑定 · 原记录只读，中文来自词典','v-muted'));
                 if(x.supplement) proof.append(el('small','图库补录 · 按作品页核验','v-muted'),attribution(id,x));
                 const wrap=el('div',undefined,'v-terms');
                 const readings=x.readings||{};
                 for (const t of x.terms) {
-                    if(t.kind==='translation'||Object.hasOwn(readings,t.label))continue;
+                    if((!x.legacy && t.kind==='translation')||Object.hasOwn(readings,t.label))continue;
                     const tag=el('a',undefined,'v-term');
                     tag.append(el('small',termKinds[t.kind]||'来源'),el('span',t.original?t.original+' · '+t.label:t.label));
                     tag.href='/?q='+encodeURIComponent(/[\s:]/.test(t.label)?'"'+t.label.replaceAll('"','')+'"':t.label);

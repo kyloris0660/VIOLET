@@ -6,6 +6,7 @@ component immediately, without rewriting or taking ownership of its peers.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from sqlalchemy import text
@@ -124,6 +125,120 @@ OLD = """
 """
 
 
+# Read-through for previously bound pages. This path never adopts or rewrites
+# their supports. The page and stable creator must agree with the live evidence.
+OLD_PAGE = """
+    r.provider='pixiv' AND g.provider='pixiv' AND g.status='active'
+    AND c.concept_type_hint='artist' AND g.role_hint='artist'
+    AND g.source_kind='pixiv_stable_creator_identity'
+    AND g.canonical_key='pixiv_creator_'||r.artist_id
+    AND g.evidence_payload->>'work_id'=r.source_work_id
+    AND g.evidence_payload->>'page_index'=r.source_page_index::text
+    AND r.source_page_index>=0 AND r.source_work_id ~ '^[1-9][0-9]{0,17}$'
+    AND r.artist_id ~ '^[1-9][0-9]{0,17}$'
+    AND NOT EXISTS(SELECT 1 FROM blombooru_source_metadata_records v WHERE v.media_id=r.media_id
+        AND v.provider='pixiv' AND v.status=ANY(:veto)
+        AND (v.source_work_id IS NULL OR v.source_work_id=r.source_work_id)
+        AND (v.source_page_index IS NULL OR v.source_page_index=r.source_page_index))
+    AND NOT EXISTS(SELECT 1 FROM violet_source_edge i WHERE i.media_id=r.media_id AND i.provider='pixiv'
+        AND i.work=r.source_work_id AND (i.claim=-1 OR coalesce(i.page,i.claim)=r.source_page_index)
+        AND (i.denied OR i.revision IS NOT NULL))
+    AND NOT EXISTS(SELECT 1 FROM violet_daily_item i WHERE i.live AND i.media_id=r.media_id
+        AND i.work=r.source_work_id AND i.page=r.source_page_index AND i.stages->>'source'='ready')
+"""
+
+
+def _bound_lookup(db, *, media=None, predicate="", **params):
+    from ..config import settings
+    from .daily_library import VETO
+    # Even explicit lookups require the same product and R17 schema gates.
+    if not settings.SCV2_PX3_PRODUCT_INTEGRATION_ENABLED or not supplement_installed(db):
+        return []
+    if media is not None:
+        predicate = " AND b.media_id=:mid"
+        params = {"mid":media}
+    if not predicate:
+        return []
+    return sql(db,"SELECT DISTINCT r.id,r.media_id,r.source_work_id,r.source_page_index,r.artist_id "
+               + OLD + " WHERE " + OLD_PAGE + predicate, veto=list(VETO), **params).all()
+
+
+def _bound_readings(db, *, raw=None, values=None):
+    """Closed spellings only. Do not infer names, aliases or relationships."""
+    from .daily_lexicon import WORDS, TITLES
+    from .daily_local import canonical, dictionary
+    pairs = {k:v for k,v in (WORDS | TITLES).items()
+             if k != v and not is_display_alias_manually_revoked(k) and (raw is None or k in raw) and (values is None or key(v) in values)
+             and not is_display_alias_manually_revoked(v) and is_translation_effectively_accepted(k)}
+    if not pairs:
+        return {}
+    known, blocked = dictionary(db, pairs)
+    ambiguous = set(sql(db, """SELECT DISTINCT canonical_key FROM blombooru_source_concept_signals
+        WHERE canonical_key=ANY(:keys) AND role_hint IN ('person','character')
+          AND status IN ('active','needs_review')""", keys=list(map(key,pairs))).scalars())
+    result = {}
+    for k, v in pairs.items():
+        name = canonical(k)
+        prior = known.get(name)
+        if key(k) in ambiguous or name in blocked:
+            continue
+        if prior and prior[1] in ("manual","reviewed","owner") and prior[0]!=v:
+            continue
+        result[k] = v
+    return result
+
+
+def _bound_ids(db, values, *, tags=False):
+    from ..config import settings
+    if not values or not settings.SCV2_PX3_PRODUCT_INTEGRATION_ENABLED or not supplement_installed(db):
+        return set()
+    result = set()
+    if not tags:
+        for value in values:
+            page = re.fullmatch(r"([1-9][0-9]{0,17})(?:_p(0|[1-9][0-9]{0,8}))?", value)
+            uid = re.fullmatch(r"uid_([1-9][0-9]{0,17})", value)
+            if page:
+                clause = " AND r.source_work_id=:work"
+                args = {"work":page[1]}
+                if page[2] is not None:
+                    clause += " AND r.source_page_index=:pg"
+                    args["pg"] = int(page[2])
+            elif uid:
+                clause = " AND g.canonical_key=:uid"
+                args = {"uid":"pixiv_creator_"+uid[1]}
+            else:
+                continue
+            result.update(x[1] for x in _bound_lookup(db,predicate=clause,**args))
+    readings = _bound_readings(db,values=values)
+    if readings:
+        result.update(x[1] for x in _bound_lookup(db,predicate="""
+          AND r.id IN (SELECT o.source_metadata_record_id FROM blombooru_source_tag_observations o
+           WHERE o.provider='pixiv' AND o.status='observed' AND o.canonical_tag_key=ANY(:keys)
+            AND o.raw_tag=ANY(:raw))""",keys=list(map(key,readings)),raw=list(readings)))
+    return result
+
+
+def _bound_details(db, mid):
+    pages = _bound_lookup(db, media=mid)
+    if not pages:
+        return []
+    tags = defaultdict(list)
+    for rid, label in sql(db,"""SELECT source_metadata_record_id,raw_tag FROM blombooru_source_tag_observations
+       WHERE source_metadata_record_id=ANY(:ids) AND provider='pixiv' AND status='observed'
+       ORDER BY order_index,id""",ids=[r[0] for r in pages]):
+        if not _unsafe_text_reason(label) and not is_display_alias_manually_revoked(label) and key(label):
+            tags[rid].append(label)
+    values = _bound_readings(db,raw={t for group in tags.values() for t in group})
+    result = []
+    for rid, _, work, page, uid in pages:
+        terms = [dict(kind=k,label=v) for k,v in (
+            ("work_id",work),("page",f"{work}_p{page}"),("artist","uid_"+uid))]
+        terms.extend(dict(kind="source_tag",label=t) for t in tags[rid])
+        terms.extend(dict(kind="translation",label=values[t],original=t) for t in tags[rid] if t in values)
+        result.append(dict(provider="Pixiv",work=work,page=page,legacy=True,terms=terms,readings={}))
+    return result
+
+
 def prior_nodes(db, value):
     # Only a current historical alias with live approved support may
     # retrieve a daily peer. Do not copy it into a new revision.
@@ -154,7 +269,7 @@ def search_ids(db, term):
     value = key(term)
     if not value:
         return set()
-    result = set()
+    result = _bound_ids(db, {value})
     backward = prior_nodes(db, value)
     nodes = set()
     # Narrow the relation first. A common name may select several separate
@@ -195,7 +310,8 @@ def filtered_ids(db, terms, provider, role=None, *, tags=False):
              if tags else names.get(role,[]) if role else [x for xs in names.values() for x in xs])
     if not kinds:
         return set()
-    return set(sql(db,incidence(db,"SELECT DISTINCT s.media_id ",
+    old = _bound_ids(db,values,tags=True) if tags else set()
+    return old | set(sql(db,incidence(db,"SELECT DISTINCT s.media_id ",
         " WHERE s.term=ANY(:keys) AND s.kind=ANY(:kinds)"),keys=list(values),kinds=kinds).scalars())
 
 
@@ -235,7 +351,7 @@ def details(db, media_id):
             WHERE cache_key=ANY(:keys) AND kind IN ('word','name') AND status='needs_review'""", keys=list(keys))}
         for version, page in result.items():
             page["readings"] = _current_readings(page["readings"], [linked[k] for k in pending[version] if k in linked])
-    return list(result.values())
+    return list(result.values()) + _bound_details(db, media_id)
 
 
 def clean_page(page):

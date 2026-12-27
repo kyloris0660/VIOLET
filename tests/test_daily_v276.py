@@ -118,3 +118,35 @@ def test_source_reading_preserves_context():
     assert zh.reading("Herta",None,None,[],[])[0] is None
     assert zh.reading("Ganyu",None,None,["原神"],[])[0]=="甘雨"
     assert zh.reading("Ganyu",None,None,["原神","蓝天","蔚蓝档案"],[])[0] is None
+
+
+def test_bound_work_page_does_not_default_to_cover_or_expand_to_neighbours(monkeypatch):
+    from backend.app.services import daily_projection as proj
+    from types import SimpleNamespace
+    from backend.app import config
+    settings = SimpleNamespace(SCV2_PX3_PRODUCT_INTEGRATION_ENABLED=True)
+    monkeypatch.setattr(config, "settings", settings)
+    monkeypatch.setattr(proj, "supplement_installed", lambda db: True)
+    monkeypatch.setattr(proj, "_bound_readings", lambda db, **kw: {})
+    lookups = []
+    def projected(db, predicate, **args):
+        lookups.append(args)
+        return [(13, 25, "12345678", 2, "56655")]
+    monkeypatch.setattr(proj, "_bound_lookup", projected)
+    assert proj._bound_ids(None, {"12345678_p2"}) == {25}
+    assert proj._bound_ids(None, {"12345678_p2"}, tags=True) == set()
+    assert not proj._bound_ids(None, {"12345678_p-1", "12345678_p", "12345678_p02", "uid_bad"})
+    assert proj._bound_ids(None, {"uid_56655"}) == {25}
+    assert lookups == [dict(work="12345678", pg=2), dict(uid="pixiv_creator_56655")]
+    settings.SCV2_PX3_PRODUCT_INTEGRATION_ENABLED = False
+    assert not proj._bound_ids(None, {"12345678_p2"})
+
+
+def test_bound_readings_never_override_ambiguous_or_manual_terms(monkeypatch):
+    from backend.app.services import daily_projection as proj, daily_local
+    from types import SimpleNamespace
+    monkeypatch.setattr(daily_local, "dictionary",
+                        lambda db, raw: ({"水着": ("保留", "reviewed")}, {"メイド"}))
+    monkeypatch.setattr(proj, "sql", lambda *a, **k: SimpleNamespace(scalars=lambda: ["女の子"]))
+    assert proj._bound_readings(None, raw={"水着", "女の子", "メイド", "原神", "オリジナル"}) == {"オリジナル": "原创"}
+    assert proj._bound_readings(None, values={"泳装", "女孩", "女仆"}) == {}
