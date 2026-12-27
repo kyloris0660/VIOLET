@@ -83,9 +83,10 @@ def _worker_main(conn):
                     result = getattr(Path(args[0]), op)()
                     if op == "resolve":
                         result = str(result)
-                elif op == "scannable":
+                elif op in ("scannable", "daily_scannable"):
                     from .local_library_scanner import _is_scannable_file_unbounded
-                    result = _is_scannable_file_unbounded(Path(args[0]), hydrated_only=args[1], max_bytes=args[2])
+                    result = _is_scannable_file_unbounded(Path(args[0]), hydrated_only=args[1], max_bytes=args[2],
+                                                            daily=op=="daily_scannable")
                 elif op == "cloud_only":
                     from .local_library_scanner import _is_cloud_only_unbounded
                     result = _is_cloud_only_unbounded(Path(args[0]))

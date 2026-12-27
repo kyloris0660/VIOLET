@@ -1,4 +1,4 @@
-"""Opt-in V27.4 hydration lane. Only the managed writer can consume a staged result."""
+"""Opt-in V27.5 hydration lane. Only the managed writer can consume a staged result."""
 from __future__ import annotations
 
 from datetime import timedelta
@@ -23,7 +23,7 @@ from . import daily_inventory as inv
 from .daily import app_origin, current, digest, now, pack, prior_for_version, row, sql
 from .manual_sync_recovery import disposition
 
-AUTH = "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c"
+AUTH = "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3"
 BYTES, ITEMS, FLOOR = 32_000_000_000, 7000, 50_000_000_000
 MUTEX = 27442604
 
@@ -37,7 +37,8 @@ def proposal(b, key, member, cut, kind, old):
     if attempts >= 3 or blocked or member["kind"] != "cloud":
         raise ValueError("inadmissible")
     source, work, page, _ = prior_for_version(member["rel"])
-    spec = dict(member, source=source, page=page, known=bool(work and work in b.get("history",{})),
+    spec = dict(member, group=group(kind, member, attempts, b["hydration"]["baseline_ns"]),
+                source=source, page=page, known=bool(work and work in b.get("history",{})),
                 previous_media=old["media_id"] if old else None, source_item=old["id"] if old else None)
     return dict(v=identity(b["scope"],key,member), scope=b["scope"], root=b["root_id"], key=key,
                 fid=member["fid"], size=member["size"], ns=member["ns"], data=pack(spec),
@@ -49,13 +50,17 @@ def remember(db, proposals):
         db.execute(text("""INSERT INTO violet_daily_gap AS g
             (version,scope,root_id,path_hash,fid,size_bytes,mtime_ns,spec,reason,prior,state,seen)
             VALUES(:v,:scope,:root,:key,:fid,:size,:ns,CAST(:data AS jsonb),:reason,:prior,'queued',:cut)
-            ON CONFLICT(version) DO UPDATE SET seen=excluded.seen,prior=greatest(g.prior,excluded.prior)
+            ON CONFLICT(version) DO UPDATE SET seen=excluded.seen,prior=greatest(g.prior,excluded.prior),
+              spec=excluded.spec,reason=excluded.reason
             WHERE g.seen<excluded.seen AND g.state IN ('queued','waiting')"""), proposals)
 
 
 def authority(b):
     gate = b.get("hydration") or {}
     return (os.name == "nt" and app_origin() and settings.IS_PRODUCTION_ENV and not b["isolated"]
+            and gate.get("site_version") == 14 and gate.get("actor") == b["actor"] == "violet-daily"
+            and type(gate.get("generation")) is int and gate["generation"] > 0
+            and gate.get("baseline_ns") == 1798300590317222000 and gate.get("groups") == list(GROUPS)
             and gate.get("authority") == AUTH and gate.get("release") == b["release"]
             and gate.get("scope") == b["scope"] and gate.get("root") == b["root"]
             and gate.get("root_id") == b["root_id"] and gate.get("storage") == b["storage_id"]
@@ -79,7 +84,7 @@ def enabled(c):
     opts = c["options"]
     return (c["enabled"] and not c["paused"] and opts.get("hydration") is True
             and opts.get("import") is True and not opts.get("scan_only") and opts.get("released") is True
-            and opts.get("cloud_step") in ("one","ten","running"))
+            and opts.get("cloud_step") in ("probe","running"))
 
 
 def usage(db):
@@ -101,64 +106,66 @@ def allowance(used, size, prior, taken):
     return None
 
 
-def trial_allowed(step, names, release, verified, attempts):
-    """One live canary, then at most ten dispatches including proven missing records.
+GROUPS = ("older", "recent", "jfif", "history", "revision")
 
-    A file the provider explicitly cannot locate is not a successful canary.
-    Preserve its debit across releases. Only a new, individually named file may
-    replace it before the first success. No automatic retries during a trial.
-    """
-    if step not in ("one", "ten") or not isinstance(names, list):
-        return False
-    if not 1 <= len(names) <= (1 if step == "one" else 10) or len(attempts) >= 10:
-        return False
-    if not all(isinstance(k, str) and re.fullmatch("[a-f0-9]{64}", k) for k in names):
-        return False
-    if len(set(names)) != len(names):
-        return False
-    previous = set()
-    passed = False
-    for a in attempts:
-        previous.add(a["version"])
-        if a["status"] == "published" and a["release"] == release:
-            passed = True
-        elif not (a["status"] == "failed" and a["missing"] is True):
-            return False
-    if step == "one":
-        return not passed and names[0] not in previous
-    return passed and verified == release and previous.issubset(names)
+
+def group(reason, member, prior, baseline_ns):
+    if Path(member["rel"]).suffix.lower() == ".jfif":
+        return "jfif"
+    if reason in ("changed", "restore"):
+        return "revision"
+    if prior or reason == "historical_gap":
+        return "history"
+    return "older" if member["ns"] < baseline_ns else "recent"
+
+
+def admitted(c, release):
+    """One-use diagnostic versions and proven paths can coexist. No count resets."""
+    opts = c["options"]
+    if not enabled(c) or opts.get("validated_release") != release:
+        return [], []
+    groups = opts.get("cloud_groups", [])
+    probes = opts.get("cloud_probes", [])
+    if (not isinstance(groups, list) or any(x not in GROUPS for x in groups)
+            or not isinstance(probes, list) or any(not isinstance(x, str) or
+            not re.fullmatch("[0-9a-f]{64}", x) for x in probes)):
+        return [], []
+    return groups, probes
 
 
 def eligible(db, b, c):
-    g = c["options"]
-    step = g["cloud_step"]
-    limit = {"one":1,"ten":10,"running":None}[step]
-    if not limit and g.get("validated_release") != b["release"]:
+    groups, probes = admitted(c, b["release"])
+    if not (groups or probes):
         return None
-    if limit:
-        attempted = sql(db, """SELECT a.version,a.release,a.status,
-             (g.state='blocked' AND g.status='record_unavailable'
-              AND a.receipt->>'provider_result'='record_not_found'
-              AND a.receipt->>'cleaned'='true') missing
-             FROM violet_daily_attempt a LEFT JOIN violet_daily_gap g ON g.version=a.version
-             WHERE a.scope=:s LIMIT 10""", s=b["scope"]).mappings().all()
-        if not trial_allowed(step,g.get("cloud_trial"),b["release"],g.get("one_verified"),attempted):
-            return None
-    order = "available,first_seen,version" if g.get("cloud_turn",0)%4==3 else (
-        "mtime_ns DESC,first_seen" if g.get("cloud_turn",0)%4==2 else
-        "(reason='historical_gap') DESC,(spec->>'source'='pending') DESC,"
-        "(spec->>'known'='true') DESC,prior,size_bytes,version")
-    # The trial can name a precise set but cannot expand authority.
-    named = (g.get("cloud_trial") or []) if limit else []
-    return row(db,f"""SELECT * FROM violet_daily_gap WHERE scope=:s AND state IN ('queued','waiting')
-             AND seen=:cut AND available<=clock_timestamp() AND prior<3
-             AND (:any OR version=ANY(:ids)) ORDER BY {order} LIMIT 1""",
-             s=b["scope"],cut=c["progress"].get("scan_ns",0),any=not named,ids=named)
+    # Keep one chronological slot and one recent slot. Other turns rotate
+    # between strata. A failed independent object never sleeps this queue.
+    turn = c["options"].get("cloud_turn", 0)
+    order = "available,first_seen" if turn%5 == 3 else (
+        "mtime_ns DESC" if turn%5 == 4 else "(spec->>'group'=:preferred) DESC,md5(version)")
+    return row(db, f"""SELECT g.* FROM violet_daily_gap g WHERE scope=:s AND state IN ('queued','waiting')
+             AND seen=:cut AND available<=statement_timestamp() AND prior<3
+             AND (spec->>'group'=ANY(:groups) OR (version=ANY(:ids) AND NOT EXISTS
+                (SELECT 1 FROM violet_daily_attempt a WHERE a.version=g.version AND a.release=:release)))
+             ORDER BY array_position(CAST(:ids AS text[]), version) NULLS LAST, {order}, version LIMIT 1""",
+             s=b["scope"],cut=c["progress"].get("scan_ns",0),ids=probes,groups=groups,
+             release=b["release"],preferred=GROUPS[(turn//5)%len(GROUPS)])
+
+
+def attempt_count(db, gap):
+    # Names are not attempt identities. Keep the largest legacy debit and
+    # every actual read of the same NTFS object version, even after a rename.
+    return row(db, """SELECT max(g.prior) previous,count(a.lease) taken,
+         bool_or(g.status='record_unavailable') missing,
+         bool_or(a.status IN ('published','staged','reserved') AND g.version<>:v) bound
+         FROM violet_daily_gap g LEFT JOIN violet_daily_attempt a ON g.version=a.version
+         WHERE g.scope=:s AND g.fid=:fid AND g.mtime_ns=:ns AND g.size_bytes=:size""",
+         v=gap["version"],s=gap["scope"],fid=gap["fid"],ns=gap["mtime_ns"],size=gap["size_bytes"])
 
 
 def source_spec(b, gap, revision=None):
     m = gap["spec"]
     if (gap["scope"] != b["scope"] or gap["root_id"] != b["root_id"]
+            or m.get("group") != group(gap["reason"],m,gap["prior"],b["hydration"]["baseline_ns"])
             or identity(b["scope"],gap["path_hash"],m) != gap["version"]
             or (gap["fid"],gap["size_bytes"],gap["mtime_ns"]) != (m["fid"],m["size"],m["ns"])
             or hashlib.sha256(m["rel"].encode()).hexdigest() != gap["path_hash"]
@@ -196,7 +203,7 @@ def still_needed(db, gap, b):
     return inv.verdict(m,existing,state,live)
 
 
-def reserve(db, b, c, gap, meta):
+def reserve(db, b, c, gap, meta, *, lease, folder, cancelled):
     if not authority(b) or not enabled(c):
         raise PermissionError("no_hydration_authority")
     if not meta.get("synced") or not meta.get("revision") or not 0<meta.get("status",0)<64:
@@ -210,22 +217,28 @@ def reserve(db, b, c, gap, meta):
     latest = eligible(db,b,live)
     if not latest or latest["version"] != gap["version"]:
         raise RuntimeError("selection_changed")
-    n = sql(db,"SELECT count(*) FROM violet_daily_attempt WHERE version=:v",v=gap["version"]).scalar()
-    reason = allowance(usage(db),gap["size_bytes"],gap["prior"],n)
+    history = attempt_count(db, gap)
+    if history["missing"] or history["bound"]:
+        reject(db,gap,None,"record_unavailable" if history["missing"] else "identity_review",permanent=True)
+        raise RuntimeError("object_on_hold")
+    n = history["taken"] + history["previous"]
+    reason = allowance(usage(db),gap["size_bytes"],0,n)
     if reason:
         if reason=="attempts_exhausted":
             reject(db,gap,None,reason,permanent=True)
         raise RuntimeError(reason)
-    lease = uuid.uuid4().hex
     sql(db,"""INSERT INTO violet_daily_attempt(lease,version,scope,release,generation,ordinal,bytes,status,receipt)
              VALUES(:key,:v,:s,:r,:g,:n,:size,'reserved',CAST(:data AS jsonb))""",
-        key=lease,v=gap["version"],s=b["scope"],r=b["release"],g=c["generation"],n=n+gap["prior"]+1,
-        size=gap["size_bytes"],data=pack({"metadata":meta}))
+        key=lease,v=gap["version"],s=b["scope"],r=b["release"],g=c["generation"],n=n+1,
+        size=gap["size_bytes"],data=pack({"metadata":meta,"folder":folder}))
     sql(db,"UPDATE violet_daily_gap SET state='reserved', status=NULL WHERE version=:v",v=gap["version"])
     sql(db,"""UPDATE violet_daily_control SET options=options||CAST(:data AS jsonb),
         progress=progress||CAST(:progress AS jsonb) WHERE id=1""",
         data=pack(dict(cloud_turn=live["options"].get("cloud_turn",0)+1)),
         progress=pack(dict(cloud_last=now(),cloud_status="downloading")))
+    if cancelled():
+        db.rollback()
+        raise RuntimeError("paused")
     db.commit()
     return lease
 
@@ -293,6 +306,12 @@ def recover(db,b):
         sql(db,"""UPDATE violet_daily_gap SET state=:state,status='interrupted',available=now()+interval '10 minutes'
               WHERE version=:v""",v=v.version,state="blocked" if v.ordinal>=3 else "waiting")
     db.commit()
+    # Never publish an old release's private stage. Keep its evidence and
+    # let a separate local scan re-evaluate just that object when it is ready.
+    sql(db, """UPDATE violet_daily_gap g SET state='blocked',status='prior_stage'
+             FROM violet_daily_attempt a WHERE a.version=g.version AND a.release<>:r
+             AND a.scope=:s AND a.status='staged' AND g.state='staged'""",s=b["scope"],r=b["release"])
+    db.commit()
     # After a process exit, clean only a receipt-bound private object. A
     # completed stage remains usable and must never be discarded on restart.
     if b.get("hydration") and authority(b):
@@ -353,14 +372,15 @@ def publish(db,b,c,stop,active):
     from . import daily_sync as sync
     if not enabled(c) or not authority(b):
         return False
-    if c["options"].get("cloud_step")=="running" and c["options"].get("validated_release")!=b["release"]:
+    groups, probes = admitted(c, b["release"])
+    if not (groups or probes):
         return False
     g = row(db,"""SELECT g.*,a.receipt,a.lease,a.release FROM violet_daily_gap g JOIN violet_daily_attempt a
         ON a.version=g.version AND a.status='staged' WHERE g.scope=:s AND g.state='staged'
-        AND g.available<=clock_timestamp() ORDER BY g.first_seen LIMIT 1""",s=b["scope"])
-    if not g or g["release"]!=b["release"]:
-        return False
-    if c["options"]["cloud_step"]!="running" and g["version"] not in c["options"].get("cloud_trial",[]):
+        AND a.release=:r AND (g.spec->>'group'=ANY(:groups) OR g.version=ANY(:probes))
+        AND g.available<=clock_timestamp() ORDER BY g.first_seen LIMIT 1""",
+        s=b["scope"],r=b["release"],groups=groups,probes=probes)
+    if not g:
         return False
     receipt, lease, m = g["receipt"], g["lease"], g["spec"]
     name = Path(m["rel"]).name
@@ -427,12 +447,13 @@ def publish(db,b,c,stop,active):
         raise
 
 
-def allowed(db,b,generation):
+def allowed(db,b,generation, *, commit=True):
     c = row(db,"""SELECT a.* FROM violet_daily_control a JOIN blombooru_dynamic_source_roots r ON a.root_id=r.id
         WHERE a.id=1 AND a.scope=:s AND a.release=:sha AND a.generation=:gen AND r.id=:rid AND r.is_active
         AND r.root_path_hash=:rh AND r.root_path=:p""",s=b["scope"],sha=b["release"],gen=generation,
         rid=b["root_id"],rh=b["root_hash"],p=b["directory"])
-    db.commit()
+    if commit:
+        db.commit()
     return bool(c and enabled(c))
 
 
@@ -466,7 +487,7 @@ class Lane:
         self.cancel = threading.Event()
         self.thread = None
         self.next_at = 0
-        self.failures = 0
+        self.failures = {}
 
     def tick(self,c):
         if self.thread and self.thread.is_alive():
@@ -492,11 +513,15 @@ class Lane:
             with database.engine.connect() as conn, Session(bind=conn,autoflush=False) as db:
                 try:
                     c = control(db)
-                    if c["generation"] != generation or not enabled(c):
+                    if (c["generation"] != generation or c["generation"] < self.b["hydration"]["generation"]
+                            or not enabled(c)):
                         return
-                    staged=row(db,"""SELECT count(*) n,bool_or(available<=now()) ready FROM violet_daily_gap
-                        WHERE scope=:s AND state='staged'""",s=self.b["scope"])
-                    if staged["ready"] or staged["n"]>=2:
+                    groups, probes = admitted(c, self.b["release"])
+                    staged=row(db,"""SELECT count(*) n FROM violet_daily_gap g JOIN violet_daily_attempt a USING(version)
+                        WHERE g.scope=:s AND a.release=:r AND g.state='staged' AND a.status='staged'
+                        AND (g.spec->>'group'=ANY(:groups) OR g.version=ANY(:probes))""",
+                        s=self.b["scope"],r=self.b["release"],groups=groups,probes=probes)
+                    if staged["n"]>=2:
                         delay = 1
                         return
                     db.commit()
@@ -505,19 +530,26 @@ class Lane:
                     if not gap:
                         delay = 10
                         return
+                    path = gap["spec"]["group"]
                     result = self.one(db,c,gap)
+                    delay = .3
                     if result == "staged":
-                        self.failures = 0
-                        delay = .5
-                        WAKE.set()
-                    elif result not in ("already_local","reuse","binding_changed","manual_hold","cancelled"):
-                        self.failures += 1
-                        delay = 15 if self.failures < 3 else min(1800,60*2**min(5,self.failures-3))
+                        self.failures.pop(path, None)
+                    elif result in ("provider_offline","read_timeout","cloud_request_failed","provider_or_read"):
+                        n = self.failures[path] = self.failures.get(path, 0) + 1
+                        if n >= 3:
+                            # Back off only this stratum. Other objects stay eligible.
+                            seconds = min(90, 5 * 2**min(5,n//6))
+                            sql(db, """UPDATE violet_daily_gap SET available=now()+:n*interval '1 second'
+                               WHERE scope=:s AND state IN ('queued','waiting') AND spec->>'group'=:path
+                               AND available<=now()""",s=self.b["scope"],path=path,n=seconds)
+                            db.commit()
+                    WAKE.set()
                 except Exception as exc:
                     db.rollback()
                     reason = warning(exc)
                     note(db,reason)
-                    delay = 60
+                    delay = .5 if reason in ("selection_changed","object_on_hold","attempts_exhausted") else 60
         finally:
             self.next_at = time.monotonic()+delay
 
@@ -525,16 +557,16 @@ class Lane:
         from .daily_worker import check_release
         b = self.b
         worker = SourceIOWorker()
-        spec = source_spec(b,gap)
         lease = folder_id = None
 
-        def cancelled():
+        def cancelled(commit=True):
             path = b["_file"]
             return (self.stop.is_set() or self.cancel.is_set() or not authority(b)
-                    or not allowed(db,b,c["generation"]) or plain(path).st_size > 10_000_000
+                    or not allowed(db,b,c["generation"],commit=commit) or plain(path).st_size > 10_000_000
                     or hashlib.sha256(path.read_bytes()).digest() != b["_digest"])
 
         try:
+            spec = source_spec(b,gap)
             check_release(b)
             if cancelled():
                 return "cancelled"
@@ -554,14 +586,18 @@ class Lane:
             if cancelled():
                 return "cancelled"
             spec["revision"] = meta["revision"]
-            lease = reserve(db,b,c,gap,meta)
-            folder = folder_for(b,lease,create=True)
+            ticket = uuid.uuid4().hex
+            folder = folder_for(b,ticket,create=True)
             folder_id = root_identity(folder)
-            sql(db,"""UPDATE violet_daily_attempt SET receipt=receipt||CAST(:f AS jsonb)
-                WHERE lease=:l AND status='reserved'""",l=lease,f=pack(dict(folder=folder_id)))
-            db.commit()
-            if cancelled():
-                raise OSError("cancelled")
+            try:
+                lease = reserve(db,b,c,gap,meta,lease=ticket,folder=folder_id,cancelled=lambda:cancelled(False))
+            except Exception:
+                if root_identity(folder)==folder_id:
+                    folder.rmdir()
+                folder_id=None
+                raise
+            from .daily_load import importing
+            importing()
             t = time.monotonic()
             got = worker.call("daily_pull",spec,str(folder),folder_id,inv.MAX_FILE,timeout=90,cancelled=cancelled)
             name = _part(Path(spec["rel"]).name)
@@ -584,11 +620,18 @@ class Lane:
             why = failure_code(exc)
             worker.close()
             reject(db,gap,lease,why,diagnostic=getattr(exc,"diagnostic",None),
+                   delay=3600 if lease and why in ("provider_offline","read_timeout","cloud_request_failed") else 300,
                    permanent=why in ("access_denied","cloud_properties","cloud_revision_changed","file_changed",
-                    "provider_mismatch","untrusted_tag","unsafe_ancestor","not_image","pixel_limit"))
+                    "provider_mismatch","untrusted_tag","unsafe_ancestor","not_image","pixel_limit","jfif_invalid_jpeg"))
             if folder_id:
                 discard(db,b,lease,Path(spec["rel"]).name,folder_id)
             return why
+        except ValueError as exc:
+            worker.close()
+            reject(db,gap,lease,failure_code(exc),permanent=True)
+            if folder_id:
+                discard(db,b,lease,Path(gap["spec"]["rel"]).name,folder_id)
+            return failure_code(exc)
         except Exception as exc:
             if lease:
                 worker.close()

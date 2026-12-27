@@ -299,6 +299,7 @@ class Win:
     @contextmanager
     def guarded(self, spec, *, fresh=False):
         rel = Path(spec["rel"])
+        _check(rel.suffix.lower() not in (".heic",".heif"), "excluded_format")
         with self.directory(spec["root"], spec["fingerprint"], rel.parent, lineage=spec["lineage"]) as (
                 stack, parent, volume):
             pin = self.relative(stack, parent, rel.name, directory=False)
@@ -362,6 +363,7 @@ def timestamp_stage(folder, fingerprint, name, ns):
 def whole(read, target, size):
     """Stage exactly one private copy. Never pass source write handles to a codec."""
     from PIL import Image
+    _check(target.suffix.lower() not in (".heic",".heif"), "excluded_format")
     md5 = hashlib.md5(usedforsecurity=False)
     sha = hashlib.sha256()
     with target.open("xb") as stream:
@@ -379,6 +381,10 @@ def whole(read, target, size):
     _check(plain(target).st_size == size, "stage_length")
     with warnings.catch_warnings():
         warnings.simplefilter("error", Image.DecompressionBombWarning)
+        if target.suffix.lower() == ".jfif":
+            from .daily_io import verify_jfif
+            with target.open("rb") as stream:
+                verify_jfif(stream, size)
         with Image.open(target) as im:
             _check(im.format in {"JPEG", "PNG", "GIF", "WEBP", "BMP", "TIFF", "AVIF"}, "not_image")
             im.verify()

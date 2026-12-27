@@ -1,6 +1,7 @@
 """V27.4 admission, recovery, semantic and rolling cost counterexamples. No network."""
 import hashlib
 import io
+import re
 import json
 import os
 from pathlib import Path
@@ -21,11 +22,40 @@ from scripts.phase_contracts.daily import GATES_274
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Historical V27.4 decision replay. This logic is not used for V27.5 admissions.
+def trial_allowed(step, names, release, verified, attempts):
+    """One live canary, then at most ten dispatches including proven missing records.
+
+    A file the provider explicitly cannot locate is not a successful canary.
+    Preserve its debit across releases. Only a new, individually named file may
+    replace it before the first success. No automatic retries during a trial.
+    """
+    if step not in ("one", "ten") or not isinstance(names, list):
+        return False
+    if not 1 <= len(names) <= (1 if step == "one" else 10) or len(attempts) >= 10:
+        return False
+    if not all(isinstance(k, str) and re.fullmatch("[a-f0-9]{64}", k) for k in names):
+        return False
+    if len(set(names)) != len(names):
+        return False
+    previous = set()
+    passed = False
+    for a in attempts:
+        previous.add(a["version"])
+        if a["status"] == "published" and a["release"] == release:
+            passed = True
+        elif not (a["status"] == "failed" and a["missing"] is True):
+            return False
+    if step == "one":
+        return not passed and names[0] not in previous
+    return passed and verified == release and previous.issubset(names)
+
+
 def test_one_success_before_fanout_and_no_new_allowance_on_release_change():
     first, second = "a"*64, "b"*64
     missing = dict(version=first, release="before", status="failed", missing=True)
     success = dict(version=second, release="now", status="published", missing=False)
-    check = cloud.trial_allowed
+    check = trial_allowed
     assert check("one", [first], "now", None, [])
     assert not check("one", [first,second], "now", None, [])
     assert not check("one", [first], "now", None, [missing])
@@ -278,7 +308,7 @@ def test_additive_schema_and_wrong_contract_cannot_claim_all(tmp_path):
     head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     context=ContractRepositoryContext(repo_root=ROOT,daily_evidence=tmp_path)
     summary=dict(candidate_head=head,safe_to_merge=False,full_chain_completed=False,route_approved=False,
-                 target_met=False,task_sha256=cloud.AUTH,gates=dict.fromkeys(GATES_274))
+                 target_met=False,task_sha256="e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c",gates=dict.fromkeys(GATES_274))
     def valid(**options):
         return check_phase_contract("daily_library_v274",{**summary,**options},repository_context=context).passed
     assert valid() and not valid(target_met=True) and not valid(route_approved=True)

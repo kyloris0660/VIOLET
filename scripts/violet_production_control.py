@@ -893,7 +893,7 @@ def _profile_to_env(profile: Mapping[str, Any], *, repo_root: Path = ROOT) -> di
     daily_config = repo_root / ".local_manifests" / "production_launcher" / "daily-runtime.json"
     if daily_config.is_file() and profile.get("candidate_head"):
         profile_env.update({
-            "VIOLET_DAILY_RUNTIME": "managed-v274",
+            "VIOLET_DAILY_RUNTIME": "managed-v275",
             "VIOLET_DAILY_RELEASE": str(profile["candidate_head"]),
             "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1",

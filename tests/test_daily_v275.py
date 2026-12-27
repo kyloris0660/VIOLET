@@ -1,0 +1,78 @@
+"""Site 14 counterexamples. No external requests or real images."""
+from datetime import datetime, timezone
+import io
+import json
+from pathlib import Path
+import stat
+import subprocess
+
+from PIL import Image
+import pytest
+
+from backend.app.services import daily_cloud as cloud, daily_inventory as inv, daily_budget as cost
+from backend.app.utils.daily_io import verify_jfif
+from scripts.phase_contracts import ContractRepositoryContext, check_phase_contract
+from scripts.phase_contracts.daily import GATES_275
+
+
+def test_currency_gate_uses_project_windows_only():
+    t=datetime(2026,12,5,12,tzinfo=timezone.utc)
+    book=dict(project="VIOLET",limit=cost.LIMIT,unit="micro-USD",rate_digest=cost.digest(cost.RATES),
+              policy=cost.POLICY,schema=cost.digest(cost.SCHEMA),other_pending=0,
+              other={"utc":{"2026-12":6_100_000},"beijing":{}})
+    cost.check_book(book,t)
+    for bad in (dict(other_pending=-1),dict(limit=cost.LIMIT+1),dict(schema="x")):
+        with pytest.raises(cost.BillingBlocked):
+            cost.check_book({**book,**bad},t)
+
+
+def test_rebatch_or_route_cannot_recharge_or_spend_private_identifiers():
+    items=[dict(label="unicorn",key="private",language="en")]
+    assert len({cost.semantic_key("word",items[0],m,m) for m in cost.RATES})==1
+    assert "private" not in json.dumps(cost.request("word",items))
+    with pytest.raises(cost.BillingBlocked):
+        cost.request("word",[dict(label="file:///tmp/private")])
+    data=dict(status="completed",output=[dict(type="message",content=[dict(type="output_text",
+        text=json.dumps(dict(items=[dict(index=i,answer="translation",display=n)
+                    for i,n in enumerate(["独角兽","bad"])])))])])
+    assert cost.parse_output(data,2,partial=True)[1] is None
+    assert cost.parse_output(data,2,partial=True)[0]["display"]=="独角兽"
+
+
+def test_jfif_past_extension_and_heic_before_metadata():
+    for extension in (".jfif",".JFiF"):
+        assert inv.classify("x"+extension,stat.S_IFREG,0,32,1,"1",0,10)=="local"
+    for attrs in (0, inv.RECALL):
+        assert inv.classify("x.HEIC",stat.S_IFREG,attrs,0,0,None,0,10)=="heic_excluded"
+    assert ".jfif" not in inv.SUPPORTED_EXTENSIONS
+    data=io.BytesIO()
+    Image.new("RGB",(32,32)).save(data,format="JPEG")
+    verify_jfif(data,len(data.getvalue()))
+    for raw in (b"JFIF"+b"x"*100,data.getvalue()[:-16]):
+        with pytest.raises(OSError):
+            verify_jfif(io.BytesIO(raw),len(raw))
+
+
+def test_independent_groups_not_legacy_attempt_counter():
+    opts=dict(cloud_turn=1024,cloud_step="running",cloud_groups=["older"],cloud_probes=["a"*64],
+              hydration=True,released=True,validated_release="head",**{"import":True})
+    c=dict(enabled=True,paused=False,options=opts)
+    assert cloud.admitted(c,"head")==(["older"],["a"*64])
+    assert cloud.admitted(c,"other")==([],[])
+    assert cloud.admitted({**c,"paused":True},"head")==([],[])
+    opts["cloud_groups"].append("unproven")
+    assert cloud.admitted(c,"head")==([],[])
+    assert cloud.group("historical_gap",dict(rel="i.jpg",ns=1),1,2)=="history"
+    assert cloud.group("new",dict(rel="i.jFif",ns=1),0,2)=="jfif"
+
+
+def test_task_specific_delivery_cannot_claim_missing_controls(tmp_path):
+    root=Path(__file__).resolve().parents[1]
+    head=subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()
+    context=ContractRepositoryContext(repo_root=root,daily_evidence=tmp_path)
+    summary=dict(candidate_head=head,safe_to_merge=False,full_chain_completed=False,route_approved=False,
+                 target_met=False,task_sha256=cloud.AUTH,gates=dict.fromkeys(GATES_275))
+    def valid(**options):
+        return check_phase_contract("daily_library_v275",{**summary,**options},repository_context=context).passed
+    assert valid() and not valid(target_met=True) and not valid(route_approved=True)
+    assert not valid(task_sha256="0"*64) and not valid(gates={})

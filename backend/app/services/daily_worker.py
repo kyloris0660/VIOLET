@@ -112,7 +112,7 @@ def read_binding(db):
         raise ValueError("fixtures_in_production")
     if (not sql(db,"SELECT to_regclass('public.violet_daily_gap') IS NOT NULL").scalar()
             or info.get("hydration") and not cloud.authority(info)):
-        raise ValueError("v274_not_admitted")
+        raise ValueError("v275_not_admitted")
     check_release(info)
     info["_file"] = path
     info["_digest"] = hashlib.sha256(raw).digest()
@@ -260,7 +260,8 @@ def reconcile_dependencies(db,b):
             AND r.media_id=violet_daily_item.media_id AND r.binding_revision=(facts->>'record_revision')::int
             AND r.status='metadata_complete')""",s=b["scope"])
     sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
-               stages=stages||'{"source":"pending"}'::jsonb WHERE live AND scope=:s
+               facts=facts||'{"republish":true}'::jsonb WHERE live AND scope=:s
+               AND coalesce(facts->>'republish','false')<>'true'
                AND stages->>'source'='ready' AND stages->>'source_translation'='retry'
                AND updated<now()-interval '5 minutes'""", s=b["scope"])
     db.commit()
@@ -369,6 +370,39 @@ class Consumer:
         self.last_generation = None
         self.transient = 0
         self.paid_due = self.refresh_due = 0
+        self.paid_thread = None
+        self.paid_turn = 0
+        self.receipts = threading.Event()
+
+    def infer(self, b, c):
+        with Session(bind=database.engine,autoflush=False) as db:
+            active=lambda: lane_active(db,b,c,self.stop)
+            task={**b,"generation":c["generation"],"active":active,
+                  "recent":self.paid_turn%3!=2, "batch":c["options"].get("paid_batch",12)}
+            try:
+                check_release(b)
+                task["routes"]=budget.routes(b,c)
+                if not task["routes"] or not active():
+                    raise budget.BillingBlocked("inactive")
+                daily_load.importing()
+                used=local.consume_missing(db,task,active)
+                if used:
+                    self.receipts.set()
+                    self.paid_turn+=1
+                progress(db,paid="verified" if used else "idle",paid_at=now().isoformat())
+                self.paid_due=time.monotonic()+(max(.3,daily_load.profile(c["options"])[1]) if used else 20)
+            except Exception as exc:
+                db.rollback()
+                code=warning(exc)
+                # Invalid permissions and unknown usage need a new decision. Do not spin on the head.
+                if code in ("key_invalid","permission","request_rejected","unknown_receipt",
+                            "unknown_cost","transport","unknown_execution","official_profile"):
+                    sql(db,"""UPDATE violet_daily_control SET options=options||'{"paid":false}'::jsonb
+                        WHERE id=1 AND release=:r AND scope=:s""",r=b["release"],s=b["scope"])
+                self.paid_due=time.monotonic()+getattr(exc,"wait",60)
+                progress(db,paid=code,paid_at=now().isoformat())
+            finally:
+                WAKE.set()
 
     def run(self):
         while not self.stop.is_set():
@@ -383,6 +417,10 @@ class Consumer:
                             self.loop(db,b)
                         finally:
                             try:
+                                if self.paid_thread:
+                                    self.paid_thread.join(36)
+                                    if self.paid_thread.is_alive():
+                                        raise RuntimeError("paid_shutdown")
                                 self.cloud.close()
                                 release(db,WRITER)
                             except Exception:
@@ -416,6 +454,7 @@ class Consumer:
             if c["generation"] != self.last_generation:
                 self.paused_until.clear()
                 self.last_generation = c["generation"]
+                self.paid_due = 0
                 self.due = 0
             active = lambda: lane_active(db,b,c,self.stop)
             if not active():
@@ -426,8 +465,9 @@ class Consumer:
                 sync.reconcile(db,b)
                 # Unknown inflights stay charged until there is a provider receipt.
                 budget.unknown(db)
-                local.apply_receipts(db)
-                progress(db,boot=now().isoformat(),error=None,paid="reconciliation_required")
+                if local.apply_receipts(db):
+                    self.receipts.set()
+                progress(db,boot=now().isoformat(),error=None,paid="starting" if c["options"].get("paid") else "off")
                 self.first=False
             BOOT.update(consumer="running")
             if c["options"].get("verify_models") and not testing():
@@ -476,10 +516,6 @@ class Consumer:
                         break
                     try:
                         if lane=="import":
-                            if opts.get("cloud_step") in ("one","ten") and b.get("hydration"):
-                                # The named canaries cannot be bypassed through
-                                # newly-local files that have lost their recall bit.
-                                continue
                             pending = sql(db,"""SELECT count(*) FROM violet_daily_item WHERE live AND scope=:s
                                 AND state='downstream' AND stages->>'local'='pending'""",s=b["scope"]).scalar()
                             throttle = opts.get("local") and self.paused_until.get("local",0)<=time.monotonic()
@@ -500,15 +536,16 @@ class Consumer:
                                     work |= bool(cloud.publish(db,b,c,self.stop,active))
                                     self.cloud.tick(c)
                         elif lane=="paid":
-                            if opts.get("paid") and not testing() and time.monotonic()>=self.paid_due:
-                                self.paid_due=time.monotonic()+10
-                                try:
-                                    work |= local.consume_missing(db,{**b,"generation":c["generation"]},active)
-                                    progress(db,paid="verified")
-                                except budget.BillingBlocked as exc:
-                                    db.rollback()
-                                    self.paid_due=time.monotonic()+300
-                                    progress(db,paid=warning(exc))
+                            if self.receipts.is_set():
+                                self.receipts.clear()
+                                local.apply_receipts(db)
+                                local.recheck_terms(db,b["scope"])
+                                work=True
+                            if (opts.get("paid") and not testing() and time.monotonic()>=self.paid_due
+                                    and not (self.paid_thread and self.paid_thread.is_alive())):
+                                self.paid_thread=threading.Thread(target=self.infer,args=(b,c),
+                                    name="violet-text",daemon=True)
+                                self.paid_thread.start()
                         elif opts.get(lane,False):
                             v=pick(db,b,lane)
                             if v:
@@ -535,7 +572,12 @@ class Consumer:
             if not work:
                 if c["progress"].get("action") not in ("waiting",None):
                     progress(db,action="waiting")
-                self.wait(2.2 if testing() or c["progress"].get("action")!="waiting" else 8)
+                delay = 2.2 if testing() or c["progress"].get("action")!="waiting" else 8
+                if cloud.enabled(c) and (self.cloud.thread or self.cloud.next_at):
+                    delay = min(delay,max(.42,self.cloud.next_at-time.monotonic()))
+                if opts.get("paid"):
+                    delay = min(delay,max(.6,self.paid_due-time.monotonic()))
+                self.wait(delay)
             else:
                 self.wait(max(.05,daily_load.profile(opts)[1]))
 
@@ -596,6 +638,10 @@ class Consumer:
                 self.channel=Replay(b["fixtures"])
             channel = self.channel if (permit or testing()) else None
             state=pixiv.process(db,version,channel,active,b.get("history",{}),refresh=refresh)
+            if state=="terms_retry":
+                rollup(db, version)
+                progress(db,error=state,error_lane="source",action="waiting")
+                return True
             if state in ("transport","provider_response"):
                 self.transient+=1
             elif state=="ready":

@@ -21,7 +21,7 @@
     const amount = x => Intl.NumberFormat('zh-CN').format(x || 0);
     const state = {
         ready:'可用', new:'新增', duplicate:'已去重', queued:'待入库', pending:'待处理', retry:'等待重试',
-        awaiting_provider:'等待来源通道', awaiting_terms:'待补词', awaiting_budget:'待对账', deferred:'暂缓',
+        awaiting_provider:'等待来源通道', awaiting_terms:'待补词', awaiting_budget:'待处理公开词',needs_context:'缺少语境',needs_review:'未采纳',unknown_execution:'结果待核',unknown_cost:'用量待核',month_limit:'本月额度不足，月窗更新后重试',verified:'已收到结果',idle:'暂无可派发词',off:'已停用',transport:'请求中断',key_invalid:'凭据无效',permission:'模型无权限',unknown_receipt:'回执待核', deferred:'暂缓',
         downstream:'处理中', weak:'线索不足', non_target:'非目标，跳过打标', not_applicable:'无需处理',
         conflict:'线索冲突', remote_unavailable:'远端不可用', private:'无查看权限', exhausted:'已达尝试上限',
         page_mismatch:'页码不符', identity_mismatch:'来源身份不符', authentication:'认证失效',
@@ -291,25 +291,28 @@
         facts(one('#v-settings'),[
             ['自动运行',x.enabled?(x.paused?'暂停':o.released?'已启用':'小批核验'):'已关闭'],
             ['CLIP / WD',o.local?'本机离线':'暂停'],['Pixiv 元数据',o.online?'已启用':o.source?'仅缓存'+(x.provider_stop?' · '+label(x.provider_stop):''):'已暂停'],
-            ['OpenAI 文本',o.paid && x.budget.verified?'按需':'等待对账'],['待补词与判定',amount(x.terms)]]);
+            ['OpenAI 文本',o.paid && x.budget.verified?(running?'按需':'已暂停'):'已停用'],['待补词与判定',amount(x.terms)]]);
         const toggle=(id,on,a,b,disable=false)=>{
             const btn=one(id), [action,title]=on?a:b;
             btn.dataset.action=action;btn.textContent=title;btn.disabled=!x.enabled||disable;
         };
         toggle('#v-cloud',o.hydration,['cloud-off','停用按需下载'],['cloud-on','恢复按需下载'],!o.hydration&&!cloud.can_enable);
         toggle('#v-online',o.online,['source-off','停用来源请求'],['source-on','恢复来源请求']);
-        one('#v-paid').disabled=!o.paid||!x.enabled;
+        toggle('#v-paid',o.paid,['paid-off','停用付费'],['paid-on','恢复付费'],!o.paid&&!x.budget.can_enable);
         facts(one('#v-hydration'),[
             ['授权',!cloud.authorized?'尚未启用':!o.hydration?'已停用':!running?'已暂停':cloud.mode==='running'?'已启用':'小批核验'],
             ['上次运行',ago(cloud.last_run)],['当前',label(x.progress.cloud_status)],
             ['尝试 / 入库 / 失败',[cloud.attempts,cloud.success,cloud.failed].map(amount).join(' / ')],
             ['24 小时预扣',(cloud.bytes/1e9).toFixed(3)+' / 32 GB'],
             ['24 小时次数',amount(cloud.total)+' / 7,000'],
+            ['JFIF 本地 / 云端',amount(scan.jfif_local||0)+' / '+amount(scan.jfif_cloud||0)],
+            ['HEIC 已排除',amount(scan.heic_excluded||0)],
             ['待核 / 未覆盖',amount(scan.needs_review)+' / '+amount(scan.unscanned)]]);
         say('#v-hint',(reasons(cloud.reasons)||'本次扫描没有可派发的下载。')+
             (cloud.reasons?.record_unavailable?' 云端记录缺失，保留原件和历史记录。原图在本机就绪或出现新版本后将重新核对。':'')+
             (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
-        say('#v-bill-message',x.budget.verified?'费用证据有效。':'未启用计费。需项目账务负责人提供可核验的共享月账和有效余额。');
+        say('#v-bill-message',(x.budget.verified?'按 VIOLET 本地项目账，月限 $200。北京时间与 UTC 取更紧余量。':'本地付费通道未就绪。')+
+            ' '+label(x.budget.reason)+' · '+reasons(x.terms_by_reason||{}));
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);
         const bill=el('dl');
         facts(bill,[['当月合计',x.budget.verified?usd(x.budget.months.beijing.gross):'未核实'],
@@ -317,7 +320,7 @@
         one('#v-budget').replaceChildren(bill);
         facts(one('#v-diagnostics'),[['部署',x.release],['云端占位',amount(x.progress.scan?.cloud)],['已去重',amount(t.duplicates)],
             ['非目标',amount(t.skipped)],['最早待办',ago(t.oldest)],['最近错误',x.progress.error||'无'],
-            ['近 24 小时净积压',amount(t.today_seen-t.today_imported)+' 项'],['模型候选',x.budget.candidates.join(' · ')],['选型预扣',usd(x.budget.trial)],['正式文本',o.paid&&x.budget.verified&&Object.keys(x.budget.routes||{}).length?Object.values(x.budget.routes).join(' · '):'未启用']]);
+            ['近 24 小时净积压',amount(t.today_seen-t.today_imported)+' 项'],['模型候选',x.budget.candidates.join(' · ')],['已付待写回',amount(x.budget.states?.pending||0)],['结果未知',amount(x.budget.states?.unknown||0)],['未采用',amount(x.budget.states?.rejected||0)],['正式文本',o.paid&&x.budget.verified&&Object.keys(x.budget.routes||{}).length?Object.values(x.budget.routes).join(' · '):'未启用']]);
         if (x.progress.error) statusMessage('最近一次异常 · '+label(x.progress.error)+'。未受影响的部分仍可继续。');
     }
     async function list() {

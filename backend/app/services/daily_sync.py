@@ -44,7 +44,7 @@ def candidate(b, path_hash, m, cut, kind, old, live, *, cloud=None):
     source, work, page, _ = prior_for_version(m["rel"])
     version = digest([b["scope"],path_hash,m["fid"],m["size"],m["ns"],cut])
     facts = dict(discovery=kind, previous_media=old["media_id"] if old else None,
-                 fid=m["fid"], origin="v274", publication="pending",
+                 fid=m["fid"], origin="v275", publication="pending",
                  predecessor=live["version"] if live else None)
     if cloud:
         version = cloud["version"]
@@ -196,7 +196,7 @@ def verify_lease(db, lease, run, root, payload):
     core._assert_no_active_ai_or_classification_jobs(db)
     for item in items:
         v = current(db, item["version"])
-        if not v or (v["scope"], v["run_id"], v["relative_path"], v["size_bytes"], v["mtime_ns"]) != (
+        if not v or Path(item["relative_path"]).suffix.lower() not in inv.DAILY_EXTENSIONS or (v["scope"], v["run_id"], v["relative_path"], v["size_bytes"], v["mtime_ns"]) != (
                 lease.binding["scope"], run.id, item["relative_path"], item["file_size"], item["mtime_ns"]):
             raise core.ManualSyncExecuteError("daily_plan_changed", "来源版本已变化。", status_code=409)
 
@@ -223,6 +223,9 @@ def dispatch(db, binding, control, candidates, stop, *, stage=None):
         meta = dict(file_size=v["size_bytes"], mtime_ns=v["mtime_ns"])
         if prev:
             code = disposition(prev, meta)
+            if (code == "deferred_diagnosis" and not stage and v["facts"].get("discovery")=="ready_again"
+                    and prev.failure_reason in ("read_timeout","read_error")):
+                code = "local_recheck"
             if code in ("terminal", "ignored", "deferred_diagnosis", "waiting_retry"):
                 retry = code == "waiting_retry"
                 change(db, v["version"], state="retry" if retry else "deferred", reason=code,
@@ -359,7 +362,8 @@ def reconcile(db, binding, *, lease=None):
                            or run.status == "failed" or (event and event.item_state=="attempt_in_progress"
                                                         and run.status not in ("running","pending","cancelled")))
             attempts = v["attempts"] + int(failure)
-            change(db, version, state=("retry" if attempts < 3 else "deferred") if failure else "queued",
+            invalid = bool(event and event.reason == "image_verify_failed")
+            change(db, version, state=("retry" if attempts < 3 and not invalid else "deferred") if failure else "queued",
                    source_item_id=item.id if item else None, attempts=attempts,
                    reason=((item.failure_reason if item else None) or (event.reason if event else None) or "read_error") if failure else None,
                    stages={"import": "failed" if failure else "pending"},

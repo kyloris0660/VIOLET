@@ -226,15 +226,28 @@ def process(db, version, channel, is_active, history, *, refresh=False):
         state = exc.reason
     if state == "ready":
         from .daily_local import source_terms
+        # A correction, the page revision, its readings and its support must agree.
+        # Fetch has finished. Hold only these two rows over local work, never HTTP.
+        sql(db, "SET LOCAL lock_timeout='1200ms'")
+        sql(db, "SET LOCAL statement_timeout='5s'")
+        item = row(db, """SELECT i.* FROM violet_daily_item i JOIN violet_daily_work w
+            ON w.provider='pixiv' AND w.work=i.work AND w.state='ready'
+            WHERE i.live AND i.version=:v FOR UPDATE OF i,w""", v=version)
+        if not item:
+            db.rollback()
+            return "retry"
         try:
             translations, decisions, missing = source_terms(db, item)
-            terms = "awaiting_budget" if missing else "ready"
         except Exception:
-            # Do not lose authenticated direct retrieval on a dictionary error.
+            # No destructive fallback to an empty translation/decision set. Keep
+            # the old page serving until an independent read of the new one succeeds.
             db.rollback()
-            translations, decisions, missing, terms = {}, {}, [], "retry"
-        change(db, version, stages={"source_translation":terms}, facts={"source_terms_pending": missing})
-        db.commit()
+            change(db, version, stages={"source_translation":"retry"},
+                   facts={"republish":True, "source_next":(now()+timedelta(minutes=5)).isoformat()})
+            db.commit()
+            return "terms_retry"
+        change(db, version, stages={"source_translation":"awaiting_budget" if missing else "ready"},
+               facts={"source_terms_pending":missing, "source_next":None})
         publish(db, version, translations=translations, decisions=decisions)
     elif refresh and state not in ("identity_mismatch","private","remote_unavailable","conflict"):
         change(db, version, facts={"refresh":state})

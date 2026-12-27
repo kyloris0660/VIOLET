@@ -33,11 +33,25 @@ CASES_274 = {
 GATES_274=tuple(CASES_274)
 
 
-def verify(summary, context, *, current=False):
+CASES_275 = {**{k:v for k,v in CASES_274.items() if k not in ("trial","budget","cloud_live","restore")},
+    "restore": ("same_cut","no_ddl","restored_counts"),
+    "budget": ("dual_month","regroup","unknown","restart_once","project_limit","no_unsafe_charge"),
+    "format": ("suffix_union","heic_excluded","jfif_local","jfif_cloud","byte_dedup","preview","invalid"),
+    "cloud_live": ("older_new","history_first","whole_file","immutable","groups","reuse","rolling_limits"),
+    "projection": ("failure_injected","last_good","negative_retained","repair_once","page_isolation"),
+    "inference": ("official","usage","quality","real_write","real_recall","restart","controls"),
+}
+GATES_275=tuple(CASES_275)
+
+
+def verify(summary, context, *, current=False, grouped=False):
     if not context or not context.daily_evidence:
         raise ValueError("daily_evidence_required")
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=context.repo_root, text=True).strip()
-    required = GATES_274 if current else GATES
+    required = GATES_275 if grouped else GATES_274 if current else GATES
+    want = CASES_275 if grouped else CASES_274
+    if grouped and summary.get("task_sha256") != "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3":
+        raise ValueError("daily_task")
     if current and (summary.get("task_sha256") != "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c"
                     or summary.get("gates") is None):
         raise ValueError("daily_task")
@@ -54,10 +68,10 @@ def verify(summary, context, *, current=False):
         record = json.loads(data)
         if record["candidate_head"] != head or record["gate"] != gate or not record["observations"]:
             raise ValueError("daily_record")
-        if current:
+        if current or grouped:
             cases = {row["case"]:row for row in record["observations"]}
-            if (len(cases)!=len(record["observations"]) or not set(CASES_274[gate]).issubset(cases)
-                    or any(cases[k]["expected"] is not True for k in CASES_274[gate])):
+            if (len(cases)!=len(record["observations"]) or not set(want[gate]).issubset(cases)
+                    or any(cases[k]["expected"] is not True for k in want[gate])):
                 raise ValueError("daily_case_missing")
         for row in record["observations"]:
             if not row["case"] or "expected" not in row or row["expected"] is None or (

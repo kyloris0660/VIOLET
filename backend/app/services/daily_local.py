@@ -321,14 +321,14 @@ def process(db, version, active):
     return "ready"
 
 
-def active_terms(db, scope, *, ready=False, routes=("word","name")):
+def active_terms(db, scope, *, ready=False, routes=("word","name"), recent=False):
     # The two references are durable work lists, not all labels in the database.
     query = """WITH needed AS (
-      SELECT DISTINCT jsonb_array_elements_text(coalesce(facts->'source_terms_pending','[]'::jsonb) ||
+      SELECT first_seen,jsonb_array_elements_text(coalesce(facts->'source_terms_pending','[]'::jsonb) ||
                coalesce(facts->'local_terms_pending','[]'::jsonb)) AS k FROM violet_daily_item
       WHERE scope=:s AND live AND media_id IS NOT NULL AND
             (stages->>'source'='ready' OR stages->>'local'='ready'))
-      SELECT t.* FROM needed n JOIN violet_daily_term t ON t.cache_key=n.k
+      SELECT t.* FROM (SELECT k,max(first_seen) recent FROM needed GROUP BY k) n JOIN violet_daily_term t ON t.cache_key=n.k
       WHERE t.available<=now() AND t.status=ANY(:states)
         AND (:resolved OR (
             (t.kind <> 'name' OR nullif(btrim(t.provenance#>>'{context,context}'),'') IS NOT NULL)
@@ -336,9 +336,9 @@ def active_terms(db, scope, *, ready=False, routes=("word","name")):
             AND ((t.kind <> 'relation' AND t.status <> 'upgrade') OR (
                 nullif(btrim(t.provenance#>>'{context,other}'),'') IS NOT NULL
                 AND nullif(btrim(t.provenance#>>'{context,context}'),'') IS NOT NULL))))
-      ORDER BY t.updated,t.cache_key LIMIT 256"""
+      ORDER BY CASE WHEN :recent THEN n.recent END DESC, t.updated,t.cache_key LIMIT 256"""
     # Apply consumer eligibility BEFORE the page limit. Incomplete pairs remain pending.
-    return sql(db,query,s=scope,resolved=ready,routes=list(routes),
+    return sql(db,query,s=scope,resolved=ready,recent=recent,routes=list(routes),
                states=(["ready"] if ready else ["awaiting_budget","upgrade"])).mappings().all()
 
 
@@ -413,12 +413,12 @@ def consume_missing(db,binding,active):
     """Only public provider and WD labels. A model answer is never an identity decision by itself."""
     from . import daily_budget as budget
     book=budget.reload_book(binding,now())
-    routes=book["verified_routes"]
+    routes=binding["routes"]
     if not active():
         return False
     words, reuse = {},{}
     kind=None
-    for t in active_terms(db,binding["scope"],routes=routes):
+    for t in active_terms(db,binding["scope"],routes=routes,recent=binding.get("recent",True)):
         k=t["kind"] if t["status"]!="upgrade" else "dispute"
         if k not in routes or kind not in (None,k):
             continue
@@ -428,7 +428,7 @@ def consume_missing(db,binding,active):
         if k in ("relation","dispute"):
             word.update(other=ctx.get("other"))
         model=routes[k]
-        ck=budget.semantic_key(k,word,model,book["model_versions"][model])
+        ck=budget.semantic_key(k,word,model,model)
         if ck in words:
             words[ck]["refs"].append(t["cache_key"])
             continue
@@ -452,18 +452,16 @@ def consume_missing(db,binding,active):
             continue
         kind=k
         words[ck]=word
-        if len(words)==12:
+        if len(words)==max(1,min(12,binding.get("batch",12))):
             break
     db.commit()
     if reuse:
         apply_receipts(db,reuse)
-        recheck_terms(db,binding["scope"])
         return True
     if not words or not active():
         return False
-    budget.dispatch(db,binding,kind,list(words.values()))
-    apply_receipts(db)
-    recheck_terms(db,binding["scope"])
+    binding["route"]=kind
+    budget.dispatch(db,binding,kind,list(words.values()),routes[kind])
     return True
 
 

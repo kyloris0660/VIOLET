@@ -23,7 +23,7 @@ PREDICATES = {
     "searchable":"""i.media_id IS NOT NULL AND (i.stages->>'source'='ready' OR
         (coalesce((i.facts->>'tags')::int,0)>0 AND i.stages->>'local'='ready'))""",
     "pending":"i.state IN ('queued','importing','downstream','retry')",
-    "round":"i.facts->>'origin'='v274' AND i.stages->>'import'='new'",
+    "round":"i.facts->>'origin'='v275' AND i.stages->>'import'='new'",
     "translation":"i.state IN ('awaiting_terms','needs_evidence')",
     "attention":"""(i.state IN ('attention','deferred','retry') OR i.stages->>'local'=ANY(:bad)
             OR i.stages->>'source'=ANY(:bad))""",
@@ -46,7 +46,7 @@ def view(db,c):
         count(*) FILTER(WHERE """+PREDICATES["searchable"]+""") searchable,
         count(*) FILTER(WHERE i.state='complete') complete,
         count(*) FILTER(WHERE i.state IN ('awaiting_terms','needs_evidence')) translating,
-        count(DISTINCT i.media_id) FILTER(WHERE i.facts->>'origin'='v274' AND i.stages->>'import'='new') added_round,
+        count(DISTINCT i.media_id) FILTER(WHERE i.facts->>'origin'='v275' AND i.stages->>'import'='new') added_round,
         count(DISTINCT i.media_id) pictures,
         count(*) FILTER(WHERE i.state IN ('queued','importing','retry')) queued,
         count(*) FILTER(WHERE """+PREDICATES["attention"]+""") attention,
@@ -95,7 +95,7 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
         result["coverage"]=dict(row(db,"""WITH support AS (
            SELECT s.version,bool_or(s.kind='translation') translated """+visible_sql()+"""
            WHERE i.scope=:s GROUP BY s.version), per_image AS (
-           SELECT i.media_id, bool_or(i.facts->>'origin'='v274' AND i.stages->>'import'='new') fresh,
+           SELECT i.media_id, bool_or(i.facts->>'origin'='v275' AND i.stages->>'import'='new') fresh,
              bool_or(s.version IS NOT NULL) src, bool_or(coalesce(s.translated,false)) named,
              bool_or(coalesce(s.translated,false) OR
                 (i.stages->>'local'='ready' AND coalesce((i.facts->>'translated')::int,0)>0)) zh,
@@ -127,16 +127,24 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
             FROM violet_daily_expense WHERE settled IS NULL OR
             settled>=date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'""")
         result["budget"]={"local":dict(amount),"limit":LIMIT,"remaining":None,"verified":False,"candidates":list(billing.RATES),
-             "reason":c["progress"].get("paid","reconciliation_required"),
-             "trial":int(sql(db,"SELECT coalesce(sum(ceiling),0) FROM violet_daily_expense WHERE details->>'trial'='true'").scalar())}
-        if c["options"].get("paid"):
-            try:
-                binding=worker.read_binding(db)
-                book=billing.reload_book(binding,now())
-                balance=statement(db,book,now())
-                result["budget"].update(**balance,verified=True,routes=book["verified_routes"])
-            except (BillingBlocked,ValueError,OSError):
-                pass
+             "reason":c["progress"].get("paid","off"),"can_enable":False}
+        try:
+            binding=worker.read_binding(db)
+            book=billing.reload_book(binding,now())
+            balance=statement(db,book,now())
+            routes=billing.routes(binding,c)
+            result["budget"].update(**balance,verified=True,routes=routes,
+                can_enable=bool(routes and not c["options"].get("paid_probe")))
+        except (BillingBlocked,ValueError,OSError,KeyError):
+            pass
+        result["budget"]["states"]=dict(sql(db,"""SELECT state,count(*) FROM violet_daily_response GROUP BY 1""").all())
+        result["terms_by_reason"]=dict(sql(db,"""WITH needed AS (SELECT DISTINCT jsonb_array_elements_text(
+            coalesce(facts->'local_terms_pending','[]'::jsonb)||coalesce(facts->'source_terms_pending','[]'::jsonb)) k
+            FROM violet_daily_item WHERE scope=:s AND live)
+            SELECT CASE WHEN status='awaiting_budget' AND available>now() THEN 'deferred'
+                        WHEN status='awaiting_budget' AND kind='relation' AND NOT (provenance->'context' ? 'other')
+                        THEN 'needs_context' ELSE status END,count(*)
+            FROM violet_daily_term t JOIN needed ON k=t.cache_key GROUP BY 1""",s=c["scope"]).all())
         result["terms"]=sql(db,"""SELECT count(DISTINCT k) FROM violet_daily_item i
             CROSS JOIN LATERAL jsonb_array_elements_text(
               coalesce(i.facts->'local_terms_pending','[]'::jsonb)||coalesce(i.facts->'source_terms_pending','[]'::jsonb)) k
@@ -228,7 +236,7 @@ def correct(media_id:int, data:Correction, request:Request, db: Session=Depends(
 
 @router.post("/{action}",dependencies=[Depends(require_admin_mode)])
 def update(action:str, request:Request, generation:int, db: Session=Depends(get_db)):
-    toggles={"cloud-off":{"hydration":False},"cloud-on":{"hydration":True},"paid-off":{"paid":False},
+    toggles={"cloud-off":{"hydration":False,"cloud_stop":"manual"},"cloud-on":{"hydration":True,"cloud_stop":None},"paid-off":{"paid":False,"paid_stop":"manual"},"paid-on":{"paid":True,"paid_stop":None},
              "source-off":{"online":False,"provider_stop":"manual"},"source-on":{"online":True,"provider_stop":None}}
     if not same_origin(request) or action not in ("pause","resume","disable","enable","retry","check",*toggles):
         raise HTTPException(403,"same_origin_required")
@@ -239,7 +247,7 @@ def update(action:str, request:Request, generation:int, db: Session=Depends(get_
         raise HTTPException(409,"disabled")
     if action in ("retry","check") and c["paused"]:
         raise HTTPException(409,"paused")
-    if action in ("enable","resume","check","retry","cloud-on","source-on"):
+    if action in ("enable","resume","check","retry","cloud-on","paid-on","source-on"):
         try:
             b=worker.read_binding(db)
             if (b["release"],b["root_id"],b["scope"])!=(c["release"],c["root_id"],c["scope"]):
@@ -248,6 +256,13 @@ def update(action:str, request:Request, generation:int, db: Session=Depends(get_
             raise HTTPException(409,"scope_changed") from None
     if action=="cloud-on" and (not cloud.authority(b) or c["options"].get("validated_release")!=b["release"]):
         raise HTTPException(409,"cloud_not_admitted")
+    if action=="paid-on":
+        try:
+            billing.reload_book(b,now())
+            if not billing.routes(b,c) or c["options"].get("paid_probe"):
+                raise BillingBlocked("unverified")
+        except (KeyError,BillingBlocked):
+            raise HTTPException(409,"paid_not_admitted") from None
     if action=="source-on" and (not b.get("provider") or b.get("isolated")):
         raise HTTPException(409,"source_not_admitted")
     if action=="source-on":

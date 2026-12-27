@@ -353,6 +353,8 @@ def publish(db, version, *, translations=None, decisions=None):
     item = current(db, version)
     if not item or not item["media_id"] or not item["work"]:
         raise ValueError("unbound_daily_source")
+    if translations is None or decisions is None:
+        raise ValueError("missing_source_decision")
     work = row(db, "SELECT * FROM violet_daily_work WHERE provider='pixiv' AND work=:work", work=item["work"])
     if not work or work["state"] != "ready":
         raise ValueError("stale_provider_revision")
@@ -363,7 +365,7 @@ def publish(db, version, *, translations=None, decisions=None):
     terms, counts = projection(db, page, revision, translations, decisions)
     if not terms:
         raise ValueError("empty_source_support")
-    db.commit()
+    # Commit readings and support together in apply_owned, including idempotent replays.
     from .pixiv_product_integration_service import apply_incremental_pixiv_support
     return apply_incremental_pixiv_support(db, item, page, work["revision"], revision, terms, counts)
 

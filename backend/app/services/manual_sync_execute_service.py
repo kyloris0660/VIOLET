@@ -1668,11 +1668,14 @@ def _ensure_wd_tagger_model_cache_only() -> tuple[bool, Optional[str]]:
 def _copy_and_import_media(db: Session, source_file: Path, *, expected_hash=None) -> tuple[int, int]:
     settings.ORIGINAL_DIR.mkdir(parents=True, exist_ok=True)
     unique_filename = get_unique_filename(settings.ORIGINAL_DIR, source_file.name)
+    proof = db.info.get("daily_source_proof") if isinstance(db, Session) else None
+    if proof and source_file.suffix.lower()==".jfif" and unique_filename.lower()==source_file.name.lower():
+        # Retain the exact safe name including its original JFIF casing.
+        unique_filename = source_file.name
     destination = settings.ORIGINAL_DIR / unique_filename
     copied = False
     try:
         from ..utils.bounded_source_copy import copy_source
-        proof = db.info.get("daily_source_proof") if isinstance(db, Session) else None
         copy_source(source_file, destination,
             timeout_seconds=max(1, int(settings.SCAN_FILE_OPEN_TIMEOUT_SECONDS)), expected_hash=expected_hash,
             **({"proof": proof} if proof else {}))
@@ -2371,7 +2374,8 @@ def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Di
                         item_failure_reason = _manual_public_reason_code(preflight_reason)
                         if item_failure_reason is None and (is_import_work_item or is_retry_source_work_item):
                             item_failure_reason = _manual_public_reason_code(
-                                _is_scannable_file(source_file, hydrated_only=request_hydrated_only)
+                                source_io("daily_scannable", str(source_file), True, settings.SCAN_MAX_FILE_SIZE_MB*1024*1024)
+                                if daily_lease else _is_scannable_file(source_file, hydrated_only=request_hydrated_only)
                             )
                         expected_hash = str(plan_item.get("content_hash") or "")
                         if (
@@ -2432,7 +2436,10 @@ def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Di
                 except OSError as exc:
                     item_failure_reason = "read_error"
                     metadata["private_diagnostic"] = getattr(exc, "diagnostic", None) or exception_detail(exc, stage="source_metadata")
-                    item_failure_reason = metadata["private_diagnostic"].get("reason") or item_failure_reason
+                    if daily_lease and metadata["private_diagnostic"].get("message")=="jfif_invalid_jpeg":
+                        item_failure_reason = "image_verify_failed"
+                    else:
+                        item_failure_reason = metadata["private_diagnostic"].get("reason") or item_failure_reason
                 except Exception as exc:
                     item_failure_reason = "read_error"
                     metadata["private_diagnostic"] = exception_detail(exc, stage="source_validation")

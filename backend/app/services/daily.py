@@ -100,4 +100,4 @@ def change(db, version, *, stages=None, facts=None, **fields):
 
 
 def app_origin():
-    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v274"
+    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v275"

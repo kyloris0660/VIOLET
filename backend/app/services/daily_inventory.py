@@ -20,9 +20,12 @@ MAX_RESPONSE_BYTES = 256_000_000
 MAX_OPERATIONS = 30_000
 MAX_SECONDS = 180
 MAX_FILE = settings.SCAN_MAX_FILE_SIZE_MB * 1024 * 1024
+DAILY_EXTENSIONS = frozenset(SUPPORTED_EXTENSIONS) | {".jfif"}
 
 
 def classify(name, mode, attrs, size, ns, fid, tag, threshold):
+    if not stat.S_ISDIR(mode or 0) and name.lower().endswith(".heic"):
+        return "heic_excluded"
     if not mode:
         return "stat_error"
     if attrs & (HIDDEN | 4) or name.startswith("."):
@@ -40,7 +43,8 @@ def classify(name, mode, attrs, size, ns, fid, tag, threshold):
         return "directory" if not attrs & (RECALL | REPARSE) and not tag else "cloud_directory"
     if not stat.S_ISREG(mode) or attrs & (64 | 256):
         return "not_file"
-    if Path(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
+    suffix = Path(name).suffix.lower()
+    if suffix not in DAILY_EXTENSIONS:
         return "unsupported"
     if not 0 < size <= MAX_FILE:
         return "size"
@@ -110,6 +114,16 @@ def inventory(directory, fingerprint, cancelled, *, seconds=60, cursor=None, wor
                             raise TimeoutError("scan_budget")
                         kind = classify(name, mode, attrs, size, ns, fid, tag, cut-seconds*1_000_000_000)
                         counts[kind] += 1
+                        if kind == "heic_excluded":
+                            # Count only. The ephemeral key prevents an existing ledger
+                            # member from being reported as absent. No path or job.
+                            key = hashlib.sha256((Path(rel)/name).as_posix().encode()).hexdigest()
+                            if key in members:
+                                raise ValueError("relative_path_collision")
+                            members[key] = {"kind":kind}
+                            continue
+                        if Path(name).suffix.lower() == ".jfif" and kind in ("local","cloud"):
+                            counts["jfif_" + kind] += 1
                         counts["recall_marked"] += int(bool(attrs & RECALL))
                         counts["reparse_marked"] += int(bool(attrs & REPARSE))
                         if attrs & RECALL:
@@ -154,7 +168,7 @@ def inventory(directory, fingerprint, cancelled, *, seconds=60, cursor=None, wor
 
 def ledger(db, root_id):
     records = {i["h"]: dict(i) for i in sql(db, """
-        SELECT d.id,d.relative_path_hash h,d.file_size,d.mtime_ns,d.media_id,d.import_status,
+        SELECT d.id,d.relative_path_hash h,d.file_size,d.mtime_ns,d.media_id,d.import_status,d.failure_reason,
           d.metadata_json->>'current_source_version_pending' pending,d.content_hash,
           d.metadata_json->'manual_sync_recovery' recovery, d.first_seen_at,
           m.path,m.thumbnail_path,m.hash,m.file_size app_size
@@ -274,6 +288,12 @@ def verdict(m, old, copy, live=None):
             return "reuse"
         return "restore" if copy == "missing" else "binding_review"
     attempts, blocked = previous(old, m)
+    # A naturally ready local file has no recall cost. It may recover a prior
+    # transport failure, but never override a manual ignore or a decode rejection.
+    if (m["kind"] == "local" and old and old.get("recovery")
+            and old["recovery"].get("disposition") == "deferred_diagnosis"
+            and old.get("failure_reason") in ("read_error","read_timeout")):
+        return "ready_again"
     if attempts >= 3 or blocked:
         return "exhausted" if attempts >= 3 else "manual_hold"
     return "historical_gap" if old else "unregistered"

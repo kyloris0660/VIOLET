@@ -2432,7 +2432,7 @@ def _validate_scv2_px3_state(state: dict[str, Any], *, root: Path) -> None:
 
 A3 = "A3-DAILY-LIBRARY"
 A3_BASE = "48305a09d6dcb128bf2667f0480a41d69ed63a3a"
-A3_DIGEST = "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c"
+A3_DIGEST = "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3"
 
 
 def daily_state(root: Path, checkpoint: str) -> dict:
@@ -2445,21 +2445,24 @@ def daily_state(root: Path, checkpoint: str) -> dict:
         "branch": "codex/a3-daily-library",
         "accepted_mainline_base": A3_BASE,
         "previous_phase_pr_number": 154,
-        "current_status": "A3_V274_" + checkpoint,
+        "current_status": "A3_V275_" + checkpoint,
         "updated_at": "2026-12-27",
-        "continuation_of": "c217727b4262d8e535db34aba3fa396e67f168cb",
+        "continuation_of": "7b13d3480723b8c5c1f1edf79cb3cedc1aa8bf92",
+        "private_site_version": 14,
+        "rollback_release": "1bd61ec73616778ac35a8421b6bfee88d66d3732",
         "execution_plan_sha256": A3_DIGEST,
         "execution_window": {"agent_max_minutes": 240, "handoff_minutes": 15,
                              "pause": "confirmed_openai_transport_until_owner_resume"},
         "authorities": {
             **prior["authorities"],
             "source_read": "one_registered_root_ready_and_managed_hydration",
-            "cloud_read": {"default": False, "rollout": [1, 10], "rolling_hours": 24,
+            "cloud_read": {"default": False, "rollout": "evidence_by_group", "max_inflight": 2, "rolling_hours": 24,
                            "bytes": 32_000_000_000, "items": 7000, "attempts_per_version": 3,
                            "min_free_per_volume": 50_000_000_000},
-            "trial_included_usd": 5,
+            "daily_formats": {"jfif": "verified_jpeg", "heic": "count_only"},
+            "project_usd": {"estimated_review_above": 100, "month": 200, "windows": ["beijing","utc"]},
             "production": "managed_after_rehearsal",
-            "additive_migration": "reviewed_v274_additive_only",
+            "additive_migration": False,
             "import_copy": "small_batch_then_verified_paths",
             "bounded_existing_downstream": "linked_only",
             "provider_network": "known_pixiv_metadata",
@@ -2481,7 +2484,7 @@ def daily_handoff(state: dict) -> str:
 
 ## 本轮
 
-- {state['phase_id']} · V27.4 · 续修 #155，保留 c217727 回退点
+- {state['phase_id']} · V27.5 · 第 14 版续修 #155，保留 1bd61ec 回退点
 - 状态为 {state['current_status']}。
 - 分支为 {state['branch']}。
 - PR #152 已合并，保留导入恢复机制。
@@ -2506,8 +2509,8 @@ def daily_handoff(state: dict) -> str:
 - 确认备份试恢与旧版回切后做小批。
 - 只有查回和保护验证通过的路径方可扩大。
 - 同一根历次漏项与新图合并核对，普通扫描不召回。只对证实的缺口由独立受管消费者整读。
-- 默认关闭，限 1 项后累计 10 项验证，按连续 24 小时 32 GB 和 7,000 项双限，保留云设置。
-- 先核有效副本，旧结果保留至替换就绪。试用 5 美元计入月限。
+- 默认关闭，按组实测后连续推进，含历史单版本至多三次，按连续 24 小时 32 GB 和 7,000 项双限，保留云设置。
+- 先核有效副本，旧结果保留至替换就绪。JFIF 仅接收完整 JPEG，HEIC 只计排除总数。
 - 原图、人工标签、相册、确认实体保留。
 - 来源与普通标签分开，建议不写身份真值。
 - 只启用明确授权的受管消费者，禁用全局实验开关。
@@ -2518,7 +2521,7 @@ def daily_handoff(state: dict) -> str:
 - 仅允许 OpenAI 官方接口所需的最小公开文本。
 - 所有付费路径共用每月 200 美元的上限。
 - 北京时间和 UTC 取更紧余量，未知支出保留预留。
-- 账目不清时暂停相关付费任务，继续本地处理。
+- 合并本项目本地账，不要求组织余额。预计超过 100 美元再评估，月限不变。
 - A2 不运行新 provider、LLM 或整库替换。
 
 ## 交付与复审
@@ -2568,7 +2571,7 @@ def _validate_source_fixes(state: dict[str, Any], root: Path) -> None:
 
 def validate_state(state: dict[str, Any], *, root: Path = ROOT) -> None:
     if state.get("phase_id") == A3:
-        expected = daily_state(root, str(state.get("current_status")).removeprefix("A3_V274_"))
+        expected = daily_state(root, str(state.get("current_status")).removeprefix("A3_V275_"))
         if json.dumps(state, sort_keys=True) != json.dumps(expected, sort_keys=True):
             raise DocumentationStateError("daily_forbidden_state_drift")
         if any(not (root / item["path"]).is_file() for item in expected["durable_links"]):

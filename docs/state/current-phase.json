@@ -222,7 +222,7 @@
   "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
   "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "A3_V274_REVIEW",
+  "current_status": "A3_V275_ISOLATED_VALIDATION",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
@@ -232,7 +232,7 @@
   },
   "authorities": {
     "production": "managed_after_rehearsal",
-    "additive_migration": "reviewed_v274_additive_only",
+    "additive_migration": false,
     "source_read": "one_registered_root_ready_and_managed_hydration",
     "import_copy": "small_batch_then_verified_paths",
     "bounded_existing_downstream": "linked_only",
@@ -248,17 +248,26 @@
     "auto_sync": "verified_app_lifetime_until_disabled",
     "cloud_read": {
       "default": false,
-      "rollout": [
-        1,
-        10
-      ],
+      "rollout": "evidence_by_group",
+      "max_inflight": 2,
       "rolling_hours": 24,
       "bytes": 32000000000,
       "items": 7000,
       "attempts_per_version": 3,
       "min_free_per_volume": 50000000000
     },
-    "trial_included_usd": 5
+    "daily_formats": {
+      "jfif": "verified_jpeg",
+      "heic": "count_only"
+    },
+    "project_usd": {
+      "estimated_review_above": 100,
+      "month": 200,
+      "windows": [
+        "beijing",
+        "utc"
+      ]
+    }
   },
   "durable_links": [
     {
@@ -291,8 +300,10 @@
     }
   ],
   "updated_at": "2026-12-27",
-  "continuation_of": "c217727b4262d8e535db34aba3fa396e67f168cb",
-  "execution_plan_sha256": "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c",
+  "continuation_of": "7b13d3480723b8c5c1f1edf79cb3cedc1aa8bf92",
+  "private_site_version": 14,
+  "rollback_release": "1bd61ec73616778ac35a8421b6bfee88d66d3732",
+  "execution_plan_sha256": "03ef10353a39f5862641f1aee60995803856318dccb42040c3d065b9dd7d60c3",
   "execution_window": {
     "agent_max_minutes": 240,
     "handoff_minutes": 15,

@@ -117,7 +117,7 @@ class Gallery:
 
     def __init__(self, policy):
         if (policy.get("owner_existing_token") is not True or policy.get("rotation") is not False or
-                policy.get("policy") != "v274" or digest(inventory()) != policy["dependencies"] or
+                policy.get("policy") != "v275" or digest(inventory()) != policy["dependencies"] or
                 os.getenv("PYTHONPATH") or not sys.flags.no_user_site or os.getenv("COLOREDLOGS_AUTO_INSTALL")):
             raise ChannelError("provider_identity")
         gallery, packages = paths()

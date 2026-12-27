@@ -43,6 +43,8 @@ def check_path(root, relative, fingerprint, size, mtime_ns, fid=None):
     if root_identity(root) != fingerprint:
         raise OSError("root_changed")
     rel = Path(relative)
+    if rel.suffix.lower() in (".heic", ".heif"):
+        raise OSError("excluded_format")
     if not rel.parts or rel.anchor or any(p.startswith(".") or ":" in p or p.endswith((" ", ".")) for p in rel.parts):
         raise OSError("unsafe_relative_path")
     target = root / rel
@@ -96,9 +98,31 @@ def local_handle(path, before):
         yield stream
 
 
+def verify_jfif(stream, size):
+    """Validate the exact bytes before even a duplicate may be linked."""
+    from PIL import Image
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        stream.seek(0, os.SEEK_END)
+        if stream.tell() != size or stream.read(1):
+            raise OSError("length_changed")
+        stream.seek(0)
+        try:
+            with Image.open(stream, formats=("JPEG",)) as im:
+                if im.format != "JPEG" or getattr(im, "n_frames", 1) != 1:
+                    raise OSError("jfif_not_jpeg")
+                im.load()
+        except (OSError, ValueError, Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+            raise OSError("jfif_invalid_jpeg") from exc
+        stream.seek(0)
+
+
 def local_digest(proof):
     target, st = check_path(**proof)
     with local_handle(target, st) as stream:
+        if target.suffix.lower() == ".jfif":
+            verify_jfif(stream, st.st_size)
         result = hashlib.file_digest(stream, "md5").hexdigest()
         check_path(**proof)
         return result
