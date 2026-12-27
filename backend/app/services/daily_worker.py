@@ -255,7 +255,7 @@ def reconcile_dependencies(db,b):
         AND i.facts ? 'class' AND i.facts->>'class' IS DISTINCT FROM coalesce(m.content_class::text,'unclassified')
         AND i.stages->>'local' IN ('ready','non_target')""",s=b["scope"])
     sql(db, """UPDATE violet_daily_item SET state='attention',available=now(),updated=clock_timestamp(),
-        reason='conflict', stages=stages||'{"source":"conflict"}'::jsonb WHERE live AND scope=:s AND stages->>'source'='ready'
+        reason='conflict', facts=facts-'republish', stages=stages||'{"source":"conflict"}'::jsonb WHERE live AND scope=:s AND stages->>'source'='ready'
         AND NOT EXISTS(SELECT 1 FROM blombooru_source_metadata_records r WHERE r.id=record_id
             AND r.media_id=violet_daily_item.media_id AND r.binding_revision=(facts->>'record_revision')::int
             AND r.status='metadata_complete')""",s=b["scope"])
@@ -302,15 +302,17 @@ def reconcile_dependencies(db,b):
 
 
 def pick(db,b,lane):
+    # Revoked support on a sibling page can set attention before this media
+    # reaches classification. Only its pending local stage may still run.
     stage = {"local": """(stages->>'local' IN ('pending','retry') OR
              (stages->>'local'='ready' AND stages->>'translation'='pending'))""",
              "source":"(stages->>'source'=ANY(:wanted) OR facts->>'republish'='true')"}[lane]
     return row(db,f"""SELECT * FROM violet_daily_item WHERE live AND scope=:s AND media_id IS NOT NULL
-            AND state='downstream' AND {stage} AND
+            AND (state='downstream' OR (:is_local AND state='attention')) AND {stage} AND
             coalesce((facts->>:next)::timestamptz,available)<=now()
             ORDER BY CASE WHEN facts->>'republish'='true' AND available>now()-interval '4 minutes'
                        THEN 1 ELSE 0 END,coalesce((facts->>:next)::timestamptz,available),first_seen,version LIMIT 1""",
-            s=b["scope"],wanted=list(SOURCE_PENDING),next=lane+"_next")
+            s=b["scope"],wanted=list(SOURCE_PENDING),is_local=lane=="local",next=lane+"_next")
 
 
 def refresh_target(db,b,c):

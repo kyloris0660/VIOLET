@@ -21,6 +21,23 @@ from scripts.phase_contracts.daily import GATES_274
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_revoked_page_does_not_block_local_classification(monkeypatch):
+    from backend.app.services import daily_worker as worker
+
+    seen = []
+    def probe(db, stmt, **params):
+        assert "state='downstream' OR (:is_local AND state='attention')" in stmt
+        seen.append(params["is_local"])
+        if params["is_local"]:
+            assert "stages->>'local' IN ('pending','retry')" in stmt
+            return {"stages": {"local": "pending", "source": "page_mismatch"}}
+
+    monkeypatch.setattr(worker, "row", probe)
+    assert worker.pick(None, {"scope": "test"}, "local")
+    assert worker.pick(None, {"scope": "test"}, "source") is None
+    assert seen == [True, False]
+
+
 def test_no_payload_for_placeholders_and_links():
     def label(name, attrs=0, mode=stat.S_IFREG, tag=0, length=2):
         return inv.classify(name,mode,attrs,length,1,"11",tag,10)

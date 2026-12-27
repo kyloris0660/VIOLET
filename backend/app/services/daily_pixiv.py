@@ -82,7 +82,7 @@ def evidence(db, work, pages, *, origin, audit, expected=None):
             WHERE live AND work=:w AND revision IS NOT NULL AND NOT page=ANY(:gone)""",w=work,gone=revoked)
         if revoked:
             sql(db,"""UPDATE violet_daily_item SET state='attention',reason='page_mismatch',
-               stages=stages||'{"source":"page_mismatch"}'::jsonb,updated=clock_timestamp()
+               facts=facts-'republish',stages=stages||'{"source":"page_mismatch"}'::jsonb,updated=clock_timestamp()
                WHERE live AND work=:w AND page=ANY(:gone)""",w=work,gone=revoked)
     advance(db)
     db.commit()
