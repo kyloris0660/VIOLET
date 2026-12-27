@@ -217,7 +217,7 @@ def check_phase_contract(
         if check_name == "daily_library":
             from .daily import verify
             try:
-                verify(summary, repository_context)
+                verify(summary, repository_context, current=contract.contract_id=="daily_library_v274")
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 result.fail("daily_evidence_invalid", str(exc))
             continue

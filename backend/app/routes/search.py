@@ -2,7 +2,9 @@ import random
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import desc
+from sqlalchemy import desc,func
+import time
+from ..services import daily_load
 from sqlalchemy.orm import Session, selectinload
 
 from ..config import settings
@@ -75,6 +77,7 @@ async def search_media(
     db: Session = Depends(get_db)
 ):
     """Search media with tag-based and read-only source-layer filters."""
+    started=time.monotonic()
     if limit is None:
         limit = settings.get_items_per_page()
 
@@ -115,8 +118,16 @@ async def search_media(
 
     # Pagination
     offset = (page - 1) * limit
-    total = query.count()
-    media_list = query.offset(offset).limit(limit).all()
+    # The soft tag predicates are expensive. Evaluate them once for a normal
+    # page, keeping the old path for meta sorts/grouping and out-of-range pages.
+    if (q and not parsed.get("meta") and not source_assertion and not source_tag
+            and limit>0 and db.get_bind().dialect.name=="postgresql"):
+        page_rows = query.add_columns(func.count().over()).offset(offset).limit(limit).all()
+        total = page_rows[0][1] if page_rows else query.order_by(None).count() if offset else 0
+        media_list = [item[0] for item in page_rows]
+    else:
+        total = query.count()
+        media_list = query.offset(offset).limit(limit).all()
     
     items = [MediaResponse.model_validate(m) for m in media_list]
     
@@ -139,6 +150,9 @@ async def search_media(
             source_tags=source_tag,
             include_needs_review=include_source_needs_review,
         )
+    if q:
+        daily_load.sample(hash((q, rating,content_class,tuple(source_assertion or ()),tuple(source_tag or ()),
+                                sort,order,page,limit)), time.monotonic()-started)
     return result
 
 @router.get("/random")

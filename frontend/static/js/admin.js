@@ -3196,6 +3196,7 @@ class AdminPanel {
             <div>本次新增=${Number(active ? job.new_items || 0 : outcomes.imported || 0)}，已有内容=${Number(outcomes.skipped_existing_media || 0) + Number(outcomes.skipped_duplicate || 0)}，实际导入失败=${Number(active ? job.failed_items || 0 : outcomes.failed || 0)}，未执行导入=${Number(execute.unprocessed_import_planned_count || 0)}，未执行源重试=${Number(execute.unprocessed_retry_source_count || outcomes.retry_source_not_deferred || 0)}</div>
             <div>策略排除/暂缓=${Number(outcomes.skipped_unsupported || 0) + Number(outcomes.skipped_placeholder || 0)}；下游各阶段结果见明细。未执行阶段显示跳过。</div>
             <div class="text-secondary">WorkItem：${workItemSummary}</div>
+            <div class="text-secondary">待下一次导入=${nextImportReadyCount}，其中源文件重试已就绪=${retryReadyForImport}</div>
             <div class="text-secondary">结果拆解：${visibleOutcomes}</div>
             ${errorText ? `<div class="text-red-400">错误：${this.escapeHtml(errorText)}</div>` : ''}
             <button type="button" class="border px-3 py-1 mt-2" data-recovery-open>查看剩余文件、原因和恢复入口</button>

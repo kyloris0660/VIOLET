@@ -67,8 +67,13 @@ def prior_for_version(name):
     return "pending", work, page, hints
 
 
+# A candidate is addressable only by its exact internal version. All public
+# search paths still require live. Failed candidates leave the old row live.
+OWNED = "(live OR facts->>'publication'='pending')"
+
+
 def current(db, version):
-    return row(db, "SELECT * FROM violet_daily_item WHERE version=:v AND live", v=version)
+    return row(db, "SELECT * FROM violet_daily_item WHERE version=:v AND " + OWNED, v=version)
 
 
 def admission(db):
@@ -88,11 +93,11 @@ def change(db, version, *, stages=None, facts=None, **fields):
             setters.append(f"{key}={key}||CAST(:{key} AS jsonb)")
             fields[key] = pack(data)
     setters.append("updated=clock_timestamp()")
-    result = sql(db, "UPDATE violet_daily_item SET " + ",".join(setters) + " WHERE version=:v AND live",
+    result = sql(db, "UPDATE violet_daily_item SET " + ",".join(setters) + " WHERE version=:v AND " + OWNED,
                  v=version, **fields)
     if result.rowcount != 1:
         raise RuntimeError("version_no_longer_current")
 
 
 def app_origin():
-    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v272"
+    return os.getenv("VIOLET_DAILY_RUNTIME", "") == "managed-v274"

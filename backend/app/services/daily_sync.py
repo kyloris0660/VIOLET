@@ -1,14 +1,10 @@
 """Daily admission into the existing bounded manual sync execution core."""
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from datetime import timedelta
-import hashlib
-import os
 from pathlib import Path
 import shutil
-import stat
 import time
 import uuid
 
@@ -16,18 +12,17 @@ from sqlalchemy import text
 
 from ..config import settings
 from ..models import DynamicSourceItem, DynamicSourceRoot, DynamicSyncRun, DynamicSyncRunItem, Media
-from ..utils.bounded_source_io import SourceIOWorker, source_io, source_io_scope
-from ..utils.daily_io import HIDDEN, RECALL, REPARSE
+from ..utils.bounded_source_io import source_io, source_io_scope
+from . import daily_inventory as inv
 from . import manual_sync_execute_service as core
 from .daily import POLICY, admission, change, current, digest, now, pack, prior_for_version, row, sql
 from .daily_projection import register_source, withdraw
 from .dynamic_library_sync_service import (
-    _hash_text, _manual_plan_is_extension_candidate, _normalized_path_identity, validate_source_root_path,
+    _hash_text, _normalized_path_identity, validate_source_root_path,
 )
 from .manual_sync_recovery import disposition
 
 STABLE_SECONDS = 60
-MAX_MEMBERS = 300_000
 
 
 def root_proof(db, root_id):
@@ -40,119 +35,119 @@ def root_proof(db, root_id):
 
 
 def snapshot(directory, fingerprint, cancelled, *, seconds=STABLE_SECONDS):
-    """Fixed cut, no source payload reads, bounded enumeration even on a stalled directory."""
-    cut = time.time_ns()
-    counts = Counter()
-    files = {}
-    todo = [Path(directory)]
-    start = time.monotonic()
-    worker = SourceIOWorker()
-    try:
-        while todo:
-            path = todo.pop()
-            if len(path.relative_to(directory).parts) > 32:
-                counts["depth"] += 1
-                continue
-            if path != directory:
-                source_io("daily_root", str(path))
-            worker.call("scan_open", str(path))
-            while True:
-                if cancelled() or time.monotonic() - start > 180:
-                    raise RuntimeError("scan_interrupted")
-                rows = worker.call("scan_page")
-                for name, mode, attrs, size, ns in rows:
-                    counts["listed"] += 1
-                    if counts["listed"] > MAX_MEMBERS:
-                        raise RuntimeError("scan_capacity")
-                    f = path / name
-                    if not mode:
-                        counts["stat_error"] += 1
-                    elif attrs & REPARSE or stat.S_ISLNK(mode):
-                        counts["reparse"] += 1
-                    elif attrs & RECALL:
-                        counts["cloud"] += 1
-                    elif name.startswith(".") or attrs & HIDDEN:
-                        counts["hidden"] += 1
-                    elif stat.S_ISDIR(mode):
-                        counts["directory"] += 1
-                        todo.append(f)
-                    elif not stat.S_ISREG(mode) or _manual_plan_is_extension_candidate(f):
-                        counts["unsupported"] += 1
-                    elif not 0 < size <= settings.SCAN_MAX_FILE_SIZE_MB * 1024 * 1024:
-                        counts["size"] += 1
-                    elif ns > cut - seconds * 1_000_000_000:
-                        counts["unstable"] += 1
-                    else:
-                        rel = f.relative_to(directory).as_posix()
-                        key = _hash_text(rel)
-                        if key in files:
-                            raise ValueError("relative_path_collision")
-                        files[key] = (rel, size, ns)
-                        counts["local"] += 1
-                if len(rows) < 512:
-                    break
-    finally:
-        worker.close()
-    if source_io("daily_root", str(directory)) != fingerprint:
-        raise ValueError("root_changed")
-    return cut, counts, files
+    cut, counts, members, _ = inv.inventory(directory, fingerprint, cancelled, seconds=seconds)
+    return cut, counts, {key: (m["rel"], m["size"], m["ns"]) for key, m in members.items()
+                         if m["kind"] == "local"}
+
+
+def candidate(b, path_hash, m, cut, kind, old, live, *, cloud=None):
+    source, work, page, _ = prior_for_version(m["rel"])
+    version = digest([b["scope"],path_hash,m["fid"],m["size"],m["ns"],cut])
+    facts = dict(discovery=kind, previous_media=old["media_id"] if old else None,
+                 fid=m["fid"], origin="v274", publication="pending",
+                 predecessor=live["version"] if live else None)
+    if cloud:
+        version = cloud["version"]
+        facts.update(hydration=cloud["lease"], source_revision=cloud["revision"])
+    return dict(scope=b["scope"], rid=b["root_id"], h=path_hash, rel=m["rel"], size=m["size"],
+                ns=m["ns"], batch=str(cut), v=version, source_item=old["id"] if old else None,
+                work=work, page=page,
+                stages=pack({"source":source,"import":"pending","local":"pending","translation":"pending"}),
+                facts=pack(facts))
+
+
+def stage_candidates(db, entries):
+    if not entries:
+        return
+    db.execute(text("""INSERT INTO violet_daily_item
+        (version,scope,root_id,path_hash,relative_path,size_bytes,mtime_ns,batch,source_item_id,
+         work,page,stages,facts,live)
+        VALUES(:v,:scope,:rid,:h,:rel,:size,:ns,:batch,:source_item,:work,:page,
+                CAST(:stages AS jsonb),CAST(:facts AS jsonb),false) ON CONFLICT(version) DO NOTHING"""), entries)
 
 
 def record_scan(db, binding, cancelled, *, seconds=STABLE_SECONDS, trial=None):
-    if trial is not None and (not isinstance(trial, dict) or not 1<=len(trial)<=10):
+    from . import daily_cloud as cloud
+    if trial is not None and (not isinstance(trial, dict) or not 1 <= len(trial) <= 10):
         raise RuntimeError("bad_trial")
+    rid, scope = binding["root_id"], binding["scope"]
     with source_io_scope():
-        root, check = root_proof(db, binding["root_id"])
+        root, check = root_proof(db, rid)
         if check != binding["root"]:
             raise RuntimeError("root_changed")
         directory = Path(root.root_path)
+        cursor = sql(db, "SELECT progress->'scan_debt' FROM violet_daily_control WHERE scope=:s",s=scope).scalar()
         db.commit()
-        cut, counts, files = snapshot(directory, check, cancelled, seconds=seconds)
-    rid = binding["root_id"]
-    ledger = {i.relative_path_hash: i for i in sql(db, """
-        SELECT id,relative_path_hash,file_size,mtime_ns,media_id,import_status,
-          metadata_json->>'current_source_version_pending' pending
-        FROM blombooru_dynamic_source_items WHERE source_root_id=:rid""", rid=rid)}
-    active = {i.path_hash: i for i in sql(db, """
-        SELECT version,path_hash,size_bytes,mtime_ns FROM violet_daily_item WHERE root_id=:rid AND live""", rid=rid)}
-    changes = []
-    for path_hash, (rel, size, ns) in files.items():
-        if trial is not None and trial.get(path_hash) != [size, ns]:
+        cut, counts, members, debts = inv.inventory(directory, check, cancelled, seconds=seconds, cursor=cursor)
+    ledger = inv.ledger(db, rid)
+    current_rows = sql(db, """SELECT version,path_hash,size_bytes,mtime_ns,live,facts,state,media_id
+       FROM violet_daily_item WHERE scope=:s AND (live OR facts->>'publication'='pending')""",
+       s=scope).mappings().all()
+    active = {i["path_hash"]: i for i in current_rows if i["live"]}
+    pending = {i["path_hash"]: i for i in current_rows if not i["live"]}
+    gaps = {i["path_hash"]: i for i in sql(db, """SELECT * FROM violet_daily_gap WHERE scope=:s
+             AND state NOT IN ('published','stale') ORDER BY first_seen""",s=scope).mappings()}
+    db.commit()
+    index = inv.asset_metadata(binding["storage"], cancelled)
+    counts["ledger"] = len(ledger)
+    counts["unseen"] = len(ledger.keys()-members.keys())
+    changes, proposals, obsolete, retired = [], [], [], []
+    hashes = binding.setdefault("_copies", {})
+    for j, (key, m) in enumerate(members.items()):
+        if j % 2048 == 0 and cancelled():
+            raise RuntimeError("scan_interrupted")
+        if m["kind"] not in ("local","cloud"):
+            continue
+        live, old, waiting, gap = active.get(key), ledger.get(key), pending.get(key), gaps.get(key)
+        state = inv.verified_copy(old, binding["storage"], index=index,
+                                 hashes=hashes if m["kind"]=="cloud" and old and old["media_id"] else None)
+        kind = inv.verdict(m,old,state,live)
+        counts[m["kind"]+"_"+kind] += 1
+        if (trial is not None and trial.get(key) != [m["size"], m["ns"]]):
             counts["outside_trial"] += 1
             continue
-        live = active.get(path_hash)
-        if live and (live.size_bytes, live.mtime_ns) == (size, ns):
-            counts["tracked"] += 1
+        if gap and gap["state"] not in ("reserved","staged") and (
+                kind=="reuse" or m["kind"]=="local" or cloud.identity(scope,key,m)!=gap["version"]):
+            retired.append(gap["version"])
+        if waiting:
+            if (waiting["facts"]["fid"],waiting["size_bytes"],waiting["mtime_ns"]) == (m["fid"],m["size"],m["ns"]):
+                counts["pending"] += 1
+                continue
+            obsolete.append(waiting["version"])
+        if kind == "reuse":
+            counts["tracked" if live else "unchanged"] += 1
             continue
-        old = ledger.get(path_hash)
-        if (not live and old and old.media_id and (old.file_size, old.mtime_ns) == (size, ns)
-                and old.import_status in ("imported", "skipped") and old.pending != "true"):
-            counts["unchanged"] += 1
+        if kind in ("exhausted","manual_hold","identity_review","binding_review"):
+            counts["needs_review"] += 1
             continue
-        kind = "new" if not old else ("changed" if (old.file_size, old.mtime_ns) != (size, ns) else "repair")
-        source, work, page, _ = prior_for_version(rel)
+        if gap and gap["state"] in ("reserved","staged") and cloud.identity(scope,key,m) == gap["version"]:
+            continue
+        if m["kind"] == "cloud":
+            if binding.get("hydration"):
+                proposals.append(cloud.proposal(binding,key,m,cut,kind,old))
+            continue
+        if live and not live["media_id"] and live["state"] in ("queued","retry","importing","blocked"):
+            continue
+        candidate_row = candidate(binding,key,m,cut,kind,old,live)
+        changes.append(candidate_row)
         counts[kind] += 1
-        counts[source] += 1
-        changes.append(dict(scope=binding["scope"], rid=rid, h=path_hash, rel=rel, size=size, ns=ns,
-            batch=str(cut), v=digest([binding["scope"], path_hash, size, ns, cut]),
-            source_item=old.id if old else None, work=work, page=page, prior=live.version if live else None,
-            stages=pack({"source": source, "import": "pending", "local": "pending", "translation": "pending"}),
-            facts=pack({"discovery": kind, "previous_media": old.media_id if old else None})))
     db.commit()
-    for start in range(0, len(changes), 200):
+    if retired:
+        sql(db,"""UPDATE violet_daily_gap SET state='stale',status='changed_or_reused'
+            WHERE scope=:s AND version=ANY(:keys) AND state IN ('queued','waiting','blocked')""",
+            s=scope,keys=retired)
+    for v in obsolete:
+        change(db, v, state="superseded", facts={"publication":"superseded"})
+    db.commit()
+    for start in range(0, max(len(changes),len(proposals)), 200):
         if cancelled():
             raise RuntimeError("scan_interrupted")
-        group = changes[start:start+200]
-        for entry in group:
-            if entry["prior"]:
-                withdraw(db, entry["prior"])
-        db.execute(text("""INSERT INTO violet_daily_item
-            (version,scope,root_id,path_hash,relative_path,size_bytes,mtime_ns,batch,source_item_id,
-             work,page,stages,facts)
-            VALUES(:v,:scope,:rid,:h,:rel,:size,:ns,:batch,:source_item,:work,:page,
-                    CAST(:stages AS jsonb),CAST(:facts AS jsonb))"""), group)
+        stage_candidates(db, changes[start:start+200])
+        cloud.remember(db, proposals[start:start+200])
         db.commit()
-    return {"scan_ns": cut, "scan_at": now().isoformat(), "scan": dict(counts), "discovered": len(changes)}
+    db.commit()
+    return {"scan_ns":cut,"scan_at":now().isoformat(),"scan":dict(counts),"discovered":len(changes),
+            "cloud_candidates":len(proposals),"scan_debt":debts[:2048]}
 
 
 @dataclass(frozen=True)
@@ -163,6 +158,7 @@ class Lease:
     expires: float
     stop: object
     run_id: int
+    stage: dict | None = None
 
     def active(self, db):
         if self.stop.is_set() or time.monotonic() >= self.expires:
@@ -175,7 +171,12 @@ class Lease:
             p=self.binding["directory"]).scalar())
 
     def proof(self, plan_item):
-        return dict(root=self.binding["directory"], relative=plan_item["relative_path"],
+        if self.stage:
+            if (self.stage["version"] != plan_item["version"] or self.stage["hash"] != plan_item["content_hash"]
+                    or not self.stage["check"]()):
+                raise RuntimeError("stage_or_source_changed")
+            return self.stage["proof"]
+        return dict(fid=plan_item.get("fid"), root=self.binding["directory"], relative=plan_item["relative_path"],
                     fingerprint=self.binding["root"], size=plan_item["file_size"], mtime_ns=plan_item["mtime_ns"])
 
 
@@ -201,7 +202,7 @@ def verify_lease(db, lease, run, root, payload):
 
 
 def ready_to_write(db, binding):
-    min_bytes = max(5_000_000_000, binding.get("recovery_bytes", 0))
+    min_bytes = max(50_000_000_000, binding.get("recovery_bytes", 0))
     if shutil.disk_usage(settings.STORAGE_ROOT).free < min_bytes + 512_000_000:
         raise RuntimeError("space_reserve")
     admission(db)
@@ -213,7 +214,7 @@ def ready_to_write(db, binding):
     core._assert_translation_side_effects_disabled()
 
 
-def dispatch(db, binding, control, candidates, stop):
+def dispatch(db, binding, control, candidates, stop, *, stage=None):
     """Issue a fresh internal plan; manual confirmation fields are never supplied."""
     ready_to_write(db, binding)
     items = []
@@ -227,7 +228,10 @@ def dispatch(db, binding, control, candidates, stop):
                 change(db, v["version"], state="retry" if retry else "deferred", reason=code,
                        available=now()+timedelta(minutes=5))
                 continue
+        if v["facts"].get("hydration") and (not stage or stage["version"] != v["version"]):
+            raise ValueError("need_verified_stage")
         items.append(dict(version=v["version"], relative_path=v["relative_path"], **meta,
+                          fid=v["facts"].get("fid"), content_hash=stage["hash"] if stage else None,
                           work_item_kind="IMPORT", can_execute=True, is_actionable=True,
                           state="import_planned", safe_label="file-"+v["path_hash"][:16]))
     if not items:
@@ -250,18 +254,18 @@ def dispatch(db, binding, control, candidates, stop):
     db.flush()
     rid = run.id
     lease = Lease(binding, control["generation"], plan_hash, time.monotonic()+min(
-        core.manual_sync_execute_max_duration_seconds(), 600), stop, rid)
+        core.manual_sync_execute_max_duration_seconds(), 600), stop, rid, stage)
     for i in items:
         change(db, i["version"], state="importing", run_id=rid, batch=batch, reason=None)
     db.commit()
     result = core.execute_manual_sync_run(db, run_id=rid, daily_lease=lease)
-    reconcile(db, binding)
+    reconcile(db, binding, lease=lease)
     return result
 
 
-def reconcile(db, binding):
+def reconcile(db, binding, *, lease=None):
     """Recover the commit boundary before admitting a new plan, also after a restart."""
-    active = sql(db, """SELECT version FROM violet_daily_item WHERE scope=:s AND live
+    active = sql(db, """SELECT version FROM violet_daily_item WHERE scope=:s AND (live OR facts->>'publication'='pending')
                  AND state='importing' ORDER BY first_seen""", s=binding["scope"]).scalars().all()
     for version in active:
         v = current(db, version)
@@ -297,6 +301,51 @@ def reconcile(db, binding):
             media = db.get(Media, item.media_id)
             if not media or item.content_hash != media.hash:
                 raise ValueError("wrong_media_binding")
+            valid = inv.verified_copy(dict(media_id=media.id,path=media.path,thumbnail_path=media.thumbnail_path,
+                content_hash=media.hash,hash=media.hash,app_size=media.file_size,import_status="imported",pending=None),
+                binding["storage"], hashes={})
+            if valid != "valid":
+                raise RuntimeError("invalid_published_asset")
+            if not v["live"]:
+                if lease is not None and not lease.active(db):
+                    db.rollback()
+                    continue
+                try:
+                    if not lease or lease.run_id != v["run_id"]:
+                        from .daily_cloud import confirm_current
+                        confirm_current(db, binding, v)
+                    elif lease.stage:
+                        if not lease.stage["check"]():
+                            raise OSError("source_changed")
+                    else:
+                        source_io("daily_check",dict(root=binding["directory"],relative=v["relative_path"],
+                            fingerprint=binding["root"],size=v["size_bytes"],mtime_ns=v["mtime_ns"],fid=v["facts"]["fid"]))
+                except (OSError,ValueError):
+                    # A changed or inaccessible source must not orphan the
+                    # predecessor or prevent unrelated work after a restart.
+                    change(db,version,state="deferred",reason="source_changed")
+                    if v["facts"].get("hydration"):
+                        sql(db,"""UPDATE violet_daily_gap SET state='blocked',status='source_changed'
+                             WHERE version=:v AND state='staged'""",v=version)
+                        sql(db,"""UPDATE violet_daily_attempt SET status='failed',reason='source_changed'
+                             WHERE lease=:l AND status='staged'""",l=v["facts"]["hydration"])
+                    if run.status in ("running","pending","cancelling"):
+                        run.status="cancelled"
+                        run.finished_at=now()
+                        core._update_execute_summary(run,status="cancelled",recovered_stale_run=True)
+                    db.commit()
+                    continue
+                old = sql(db, """SELECT version FROM violet_daily_item WHERE root_id=:rid
+                    AND path_hash=:h AND live FOR UPDATE""",rid=v["root_id"],h=v["path_hash"]).scalar()
+                if old != v["facts"]["predecessor"]:
+                    raise RuntimeError("predecessor_changed")
+                if old:
+                    withdraw(db,old)
+                change(db,version,live=True,facts={"publication":"live"})
+                if v["facts"].get("hydration"):
+                    sql(db,"UPDATE violet_daily_gap SET state='published',status='verified' WHERE version=:v",v=version)
+                    sql(db,"""UPDATE violet_daily_attempt SET status='published' WHERE version=:v
+                        AND lease=:lease AND status='staged'""",v=version,lease=v["facts"]["hydration"])
             if not v["record_id"]:
                 register_source(db, v, media.id)
             change(db, version, state="downstream", media_id=media.id, content_hash=media.hash,

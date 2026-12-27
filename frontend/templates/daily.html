@@ -19,6 +19,8 @@
             </div>
         </div>
         <div id="v-metrics" class="v-metrics"></div>
+        <p id="v-coverage"></p>
+        <p id="v-remains" class="v-muted"></p>
         <progress id="v-progress" max="1" value="0" aria-label="入库进度"></progress>
         <div class="v-wrap v-muted"><span id="v-eta"></span><span id="v-latest"></span></div>
     </section>
@@ -27,7 +29,8 @@
             <div class="v-toolbar">
                 <div id="v-tabs" class="v-actions" aria-label="筛选来源版本">
                     <button type="button" data-filter="all">全部</button>
-                    <button type="button" data-filter="new">新图</button>
+                    <button type="button" data-filter="round">本轮新图</button>
+                    <button type="button" data-filter="new">历次新图</button>
                     <button type="button" data-filter="duplicate">已去重</button>
                     <button type="button" data-filter="source">有来源</button>
                     <button type="button" data-filter="searchable">可检索</button>
@@ -48,12 +51,21 @@
             <section class="surface border">
                 <h2>处理范围</h2>
                 <dl id="v-settings"></dl>
-                <p class="v-muted">只读本地就绪原图。仅获取已知作品的元数据。付费服务只接收公开词语和必要语境。</p>
+                <p class="v-muted">仅补核准目录中的缺图，保留云端原件和保留设置。只获取已知作品元数据。</p>
+                <div class="v-actions"><button class="v-action" type="button" id="v-online"></button></div>
                 <button type="button" id="v-disable" data-action="disable" hidden>关闭自动同步</button>
+            </section>
+            <section class="surface border">
+                <h2>iCloud 按需下载</h2>
+                <dl id="v-hydration"></dl>
+                <p id="v-hint" class="v-muted"></p>
+                <div class="v-actions"><button class="v-action" id="v-cloud" type="button"></button></div>
             </section>
             <section class="surface border">
                 <h2>本月模型费用</h2>
                 <div id="v-budget"></div>
+                <p class="v-muted" id="v-bill-message"></p>
+                <div class="v-actions"><button class="v-action" type="button" id="v-paid" data-action="paid-off">停用付费</button></div>
                 <p class="v-muted">应用合计每月最多 200 美元，按北京时间与 UTC 中更紧的余额执行。未核实额度时仅使用本地词典和已有缓存。</p>
             </section>
             <details class="v-fallback surface border">

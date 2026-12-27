@@ -117,7 +117,7 @@ class Gallery:
 
     def __init__(self, policy):
         if (policy.get("owner_existing_token") is not True or policy.get("rotation") is not False or
-                policy.get("policy") != "v272" or digest(inventory()) != policy["dependencies"] or
+                policy.get("policy") != "v274" or digest(inventory()) != policy["dependencies"] or
                 os.getenv("PYTHONPATH") or not sys.flags.no_user_site or os.getenv("COLOREDLOGS_AUTO_INSTALL")):
             raise ChannelError("provider_identity")
         gallery, packages = paths()
@@ -251,5 +251,6 @@ class Gallery:
             raise ChannelError("page_mismatch")
         return [dict(id=art["id"], num=i, page_count=count, category="pixiv", title=art.get("title"),
                      user={k: author.get(k) for k in ("name", "id", "account")},
-                     tags=[t.get("name") for t in art.get("tags", []) if t.get("name")])
+                     tags=[{k:t.get(k) for k in ("name","translated_name") if k in t}
+                           for t in art.get("tags", []) if t.get("name")])
                 for i in range(count)]

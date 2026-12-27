@@ -3328,6 +3328,18 @@ CONTRACTS['production_pixiv_a1_v1'] = PhaseContract(
     description='从本次备份、恢复、实际 API 生命周期和启动器证据核对原库交付；不授予合并或阶段接受。',
 )
 
+CONTRACTS["daily_library_v274"] = PhaseContract(
+    contract_id="daily_library_v274", contract_version="1", phase_kind="incremental_delivery",
+    required_summary_fields=("candidate_head", "task_sha256", "target_met", "safe_to_merge",
+                             "route_approved", "full_chain_completed", "gates"),
+    db_write_policy="隔离试恢后仅按已审迁移及同根增量写入，保留费用和已发布版本",
+    provider_policy="已知作品元数据，同根 Windows 受管水合先 1 再累计 10",
+    llm_policy="仅官方最小文本，月度 200 美元含选型 5 美元",
+    mutation_policy="保留原图与云保留设置、人工整理和旧支持，不整库替换",
+    custom_checks=("daily_library",),
+    description="核对 V27.4 发布、历史漏项、水合、语义、前台与隔离失败证据。未验证项保留为空。",
+)
+
 CONTRACTS["daily_library_v272"] = PhaseContract(
     contract_id="daily_library_v272", contract_version="1", phase_kind="incremental_delivery",
     required_summary_fields=("candidate_head", "target_met", "safe_to_merge", "route_approved", "gates"),

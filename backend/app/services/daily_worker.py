@@ -20,6 +20,9 @@ from .. import database
 from ..config import settings
 from ..utils.daily_io import plain, root_identity
 from ..utils.logger import logger
+from . import daily_budget as budget
+from . import daily_load
+from . import daily_cloud as cloud
 from . import daily_local as local
 from . import daily_pixiv as pixiv
 from . import daily_sync as sync
@@ -39,7 +42,7 @@ WAKE = threading.Event()
 
 
 def testing():
-    return (settings.IS_TEST_ENV and os.getenv("VIOLET_DAILY_RUNTIME") == "isolated-v272"
+    return (settings.IS_TEST_ENV and os.getenv("VIOLET_DAILY_RUNTIME") == "isolated-v274"
             and os.getenv("VIOLET_SKIP_DOTENV") == "1" and os.getenv("HF_HUB_OFFLINE") == "1"
             and settings.DB_NAME.startswith("blombooru_test"))
 
@@ -107,6 +110,9 @@ def read_binding(db):
         raise ValueError("network_in_test")
     if not isolated and (info.get("fixtures") or info.get("fixture_fails")):
         raise ValueError("fixtures_in_production")
+    if (not sql(db,"SELECT to_regclass('public.violet_daily_gap') IS NOT NULL").scalar()
+            or info.get("hydration") and not cloud.authority(info)):
+        raise ValueError("v274_not_admitted")
     check_release(info)
     info["_file"] = path
     info["_digest"] = hashlib.sha256(raw).digest()
@@ -187,7 +193,7 @@ def trial_count(db, b):
 
 def next_import(db, b, c, turn):
     opts = c["options"]
-    size = min(max(int(opts.get("chunk",4)),1),20,sync.core.manual_sync_execute_max_files_cap())
+    size = min(max(daily_load.profile(opts)[0],1),20,sync.core.manual_sync_execute_max_files_cap())
     trial = opts.get("trial", {})
     ids = list(trial)
     if trial and (not isinstance(trial, dict) or opts.get("released") or any(
@@ -209,8 +215,8 @@ def next_import(db, b, c, turn):
     parts = ("AND path_hash=ANY(:ids)" if ids else "")
     if ids:
         order = "array_position(CAST(:ids AS text[]),path_hash)"
-    selected = sql(db, f"""SELECT * FROM violet_daily_item WHERE live AND scope=:s
-               AND state IN ('queued','retry') AND available<=now() {parts}
+    selected = sql(db, f"""SELECT * FROM violet_daily_item WHERE (live OR facts->>'publication'='pending') AND scope=:s
+               AND NOT facts ? 'hydration' AND state IN ('queued','retry') AND available<=now() {parts}
                ORDER BY {order},version LIMIT :n""",s=b["scope"],ids=ids,n=size).mappings().all()
     return [v for v in selected if not ids or trial.get(v["path_hash"]) == [v["size_bytes"],v["mtime_ns"]]]
 
@@ -223,14 +229,16 @@ def rollup(db, v):
     a, f = x["stages"], x["facts"]
     local_ready = a["local"] in ("ready","non_target")
     source_ready = a["source"] in ("ready","not_applicable")
-    missing = a.get("source_translation")=="retry" or any(f.get(k) for k in ("source_terms_pending","local_terms_pending"))
-    if a["source"] in SOURCE_PENDING or a["local"] in ("pending","retry") or (
+    missing = a.get("source_translation") == "retry" or any(f.get(k) for k in ("source_terms_pending","local_terms_pending"))
+    if f.get("republish") or a["source"] in SOURCE_PENDING or a["local"] in ("pending","retry") or (
             a["translation"]=="pending" and local_ready):
         state = "downstream"
     elif not local_ready or not source_ready:
         state = "attention"
     elif missing:
         state = "awaiting_terms"
+    elif f.get("relation_gaps") or (a["source"]=="ready" and f.get("source_complete") is False):
+        state = "needs_evidence"
     else:
         state = "complete"
     change(db,v,state=state,reason=None if state=="complete" else (
@@ -256,10 +264,36 @@ def reconcile_dependencies(db,b):
                AND stages->>'source'='ready' AND stages->>'source_translation'='retry'
                AND updated<now()-interval '5 minutes'""", s=b["scope"])
     db.commit()
-    local.recheck_terms(db,b["scope"])
+    opts = control(db)["options"]
+    if opts.get("enrich"):
+        # Trigger targeted re-evaluation when upstream human/support evidence
+        # changes. Our own publication epoch and AI suggestions do not cause a loop.
+        inputs=sql(db,"""SELECT count(*),max(updated_at) FROM blombooru_source_concept_signal_links
+            UNION ALL SELECT count(*),max(updated_at) FROM blombooru_source_concepts
+            UNION ALL SELECT count(*),max(updated_at) FROM blombooru_source_concept_signals
+            UNION ALL SELECT count(*),max(updated_at) FROM blombooru_source_concept_evidence
+            UNION ALL SELECT count(*),max(updated_at) FROM blombooru_tag_translations
+             WHERE language='zh-CN' AND (source IN ('manual','owner') OR status IN ('reviewed','rejected'))""").all()
+        signature=digest([tuple(x) for x in inputs])
+        previous=control(db)["progress"].get("reading_inputs")
+        if previous and signature!=previous:
+            sql(db,"""UPDATE violet_daily_item SET facts=facts-'reading_policy'
+                 WHERE scope=:s AND live AND stages->>'source'='ready'""",s=b["scope"])
+        if signature!=previous:
+            progress(db,reading_inputs=signature)
+        # A bounded pass over only affected provider revisions. No media or WD replay.
+        sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
+            facts=(facts-'source_next')||jsonb_build_object('republish',true)
+            WHERE version IN (SELECT version FROM violet_daily_item WHERE live AND scope=:s
+                 AND stages->>'source'='ready' AND facts->>'reading_policy' IS DISTINCT FROM :policy
+                 AND coalesce(facts->>'republish','false')='false'
+                 ORDER BY first_seen LIMIT 600)""",s=b["scope"],policy=local.lex.VERSION)
+        db.commit()
+        local.recheck_terms(db,b["scope"])
     # A process can stop between the durable lane receipt and the roll-up.
     stranded = sql(db,"""SELECT version FROM violet_daily_item WHERE live AND scope=:s
         AND state='downstream' AND media_id IS NOT NULL AND stages->>'source'<>ALL(:pending)
+        AND coalesce(facts->>'republish','false')='false'
         AND stages->>'local' NOT IN ('pending','retry')
         AND NOT (stages->>'local'='ready' AND stages->>'translation'='pending') LIMIT 200""",
         s=b["scope"],pending=list(SOURCE_PENDING)).scalars().all()
@@ -270,12 +304,39 @@ def reconcile_dependencies(db,b):
 def pick(db,b,lane):
     stage = {"local": """(stages->>'local' IN ('pending','retry') OR
              (stages->>'local'='ready' AND stages->>'translation'='pending'))""",
-             "source":"stages->>'source'=ANY(:wanted)"}[lane]
+             "source":"(stages->>'source'=ANY(:wanted) OR facts->>'republish'='true')"}[lane]
     return row(db,f"""SELECT * FROM violet_daily_item WHERE live AND scope=:s AND media_id IS NOT NULL
             AND state='downstream' AND {stage} AND
             coalesce((facts->>:next)::timestamptz,available)<=now()
-            ORDER BY coalesce((facts->>:next)::timestamptz,available),first_seen,version LIMIT 1""",
+            ORDER BY CASE WHEN facts->>'republish'='true' AND available>now()-interval '4 minutes'
+                       THEN 1 ELSE 0 END,coalesce((facts->>:next)::timestamptz,available),first_seen,version LIMIT 1""",
             s=b["scope"],wanted=list(SOURCE_PENDING),next=lane+"_next")
+
+
+def refresh_target(db,b,c):
+    # No refresh without a current product owner, a verifiable previous result
+    # and a real gap. Pilot once per work. Further dispatch requires evidence.
+    if not (c["options"].get("online") and c["options"].get("refresh")):
+        return None
+    result = row(db,"""WITH observed AS (
+      SELECT w.work, w.attempts, w.updated,w.audit,w.next_try FROM violet_daily_work w
+      WHERE w.provider='pixiv' AND w.state='ready' AND EXISTS(
+        SELECT 1 FROM violet_daily_item i WHERE i.scope=:s AND i.live AND i.work=w.work
+        AND i.stages->>'source'='ready'))
+      SELECT count(*) FILTER(WHERE audit ? 'refresh_at') tried,
+        count(*) FILTER(WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(audit->'attempts') a
+          WHERE a->>'refresh'='true' AND (a->>'gained')::int>0)) gained FROM observed""",s=b["scope"])
+    pilot=result["tried"]<5
+    return row(db,"""SELECT i.* FROM violet_daily_item i JOIN violet_daily_work w
+        ON w.provider='pixiv' AND w.work=i.work AND w.state='ready'
+        WHERE i.scope=:s AND i.live AND i.stages->>'source'='ready' AND w.attempts<3
+        AND coalesce(w.next_try,now())<=now()
+        AND ((i.facts->>'source_complete'='false' AND NOT (w.audit ? 'refresh_at')
+              AND NOT ((w.metadata->(i.page::text)) ? 'translation_fields')
+              AND (:pilot OR (:gain AND w.updated<now()-interval '30 days')))
+          OR (w.updated<now()-interval '90 days' AND (w.metadata->(i.page::text)) ? 'translation_fields'
+              AND coalesce((w.audit->>'refresh_at')::timestamptz,w.updated)<now()-interval '90 days'))
+        ORDER BY w.updated,i.page LIMIT 1""",s=b["scope"],pilot=pilot,gain=bool(result["gained"]))
 
 
 def warning(exc):
@@ -305,7 +366,7 @@ class Consumer:
         self.first = True
         self.last_generation = None
         self.transient = 0
-        self.paid_due = 0
+        self.paid_due = self.refresh_due = 0
 
     def run(self):
         while not self.stop.is_set():
@@ -316,9 +377,11 @@ class Consumer:
                         BOOT.update(consumer="writer_busy")
                     else:
                         try:
+                            self.cloud = cloud.Lane(b,self.stop)
                             self.loop(db,b)
                         finally:
                             try:
+                                self.cloud.close()
                                 release(db,WRITER)
                             except Exception:
                                 conn.invalidate()
@@ -357,18 +420,38 @@ class Consumer:
                 raise ValueError("scope_changed")
             if self.first:
                 check_release(b)
+                cloud.recover(db,b)
                 sync.reconcile(db,b)
                 # Unknown inflights stay charged until there is a provider receipt.
-                sql(db,"UPDATE violet_daily_expense SET state='unknown' WHERE state='reserved'")
+                budget.unknown(db)
+                local.apply_receipts(db)
                 progress(db,boot=now().isoformat(),error=None,paid="reconciliation_required")
                 self.first=False
             BOOT.update(consumer="running")
+            if c["options"].get("verify_models") and not testing():
+                # One request per explicit activation, including across restarts.
+                claimed=sql(db,"""UPDATE violet_daily_control SET options=options-'verify_models'
+                        WHERE id=1 AND enabled AND NOT paused AND generation=:g AND options ? 'verify_models'""",
+                        g=c["generation"]).rowcount
+                db.commit()
+                if claimed:
+                    try:
+                        receipt=budget.discover()
+                    except Exception as exc:
+                        receipt={"error":warning(exc),"at":now().isoformat()}
+                    progress(db,models_probe=receipt)
+                    continue
             if time.monotonic()>=self.due or c["options"].get("check"):
                 check_release(b)
                 sql(db,"UPDATE violet_daily_control SET options=options-'check' WHERE id=1 AND generation=:g",
                     g=c["generation"])
                 progress(db,action="scan")
-                cancelled=lambda:self.stop.is_set() or not lease_for(b,c,self.stop).active(db)
+                def cancelled():
+                    try:
+                        return self.stop.is_set() or not lease_for(b,c,self.stop).active(db)
+                    finally:
+                        # No transaction spans a directory enumeration.
+                        db.rollback()
                 try:
                     scan=sync.record_scan(db,b,cancelled,trial=c["options"].get("trial") or None)
                 except RuntimeError as exc:
@@ -379,18 +462,22 @@ class Consumer:
                 if cancelled():
                     continue
                 reconcile_dependencies(db,b)
-                progress(db,**scan,action="waiting",error=None)
+                progress(db,**scan,action="waiting",error=None,error_lane=None)
                 self.due=time.monotonic()+(15 if testing() else 180)
             work=False
             opts=c["options"]
             if not opts.get("scan_only"):
-                for lane in ("local","import","source","paid"):
+                for lane in ("local","import","hydration","source","paid"):
                     if self.stop.is_set() or self.paused_until.get(lane,0)>time.monotonic():
                         continue
                     if not active():
                         break
                     try:
                         if lane=="import":
+                            if opts.get("cloud_step") in ("one","ten") and b.get("hydration"):
+                                # The named canaries cannot be bypassed through
+                                # newly-local files that have lost their recall bit.
+                                continue
                             pending = sql(db,"""SELECT count(*) FROM violet_daily_item WHERE live AND scope=:s
                                 AND state='downstream' AND stages->>'local'='pending'""",s=b["scope"]).scalar()
                             throttle = opts.get("local") and self.paused_until.get("local",0)<=time.monotonic()
@@ -398,24 +485,48 @@ class Consumer:
                                 continue
                             selected = next_import(db,b,c,self.turn)
                             if selected:
+                                daily_load.importing()
                                 progress(db,action="import",chunk=len(selected))
                                 sync.dispatch(db,b,c,selected,self.stop)
                                 self.turn+=1
                                 work=True
+                        elif lane=="hydration":
+                            if cloud.enabled(c) and b.get("hydration"):
+                                if not (opts.get("local") and sql(db,"""SELECT count(*) FROM violet_daily_item
+                                    WHERE scope=:s AND live AND stages->>'local'='pending'
+                                    AND state='downstream'""",s=b["scope"]).scalar()>=int(opts.get("chunk",2))):
+                                    work |= bool(cloud.publish(db,b,c,self.stop,active))
+                                    self.cloud.tick(c)
                         elif lane=="paid":
-                            if opts.get("paid") and b.get("book") and not testing() and time.monotonic()>=self.paid_due:
+                            if opts.get("paid") and not testing() and time.monotonic()>=self.paid_due:
                                 self.paid_due=time.monotonic()+10
-                                work |= local.consume_missing(db,{**b,"generation":c["generation"]},active)
+                                try:
+                                    work |= local.consume_missing(db,{**b,"generation":c["generation"]},active)
+                                    progress(db,paid="verified")
+                                except budget.BillingBlocked as exc:
+                                    db.rollback()
+                                    self.paid_due=time.monotonic()+300
+                                    progress(db,paid=warning(exc))
                         elif opts.get(lane,False):
                             v=pick(db,b,lane)
                             if v:
                                 work |= self.consume(db,b,c,lane,v,active)
+                            if lane=="source" and time.monotonic()>=self.refresh_due:
+                                self.refresh_due=time.monotonic()+60
+                                target=refresh_target(db,b,c)
+                                if target:
+                                    work |= self.consume(db,b,c,lane,target,active,refresh=True)
                         db.commit()
                     except Exception as exc:
                         db.rollback()
                         code=warning(exc)
-                        if lane=="import":
-                            sync.reconcile(db,b)
+                        if lane in ("import","hydration"):
+                            try:
+                                sync.reconcile(db,b)
+                            except Exception as recovery_error:
+                                db.rollback()
+                                code=warning(recovery_error)
+                                self.paused_until["import"]=self.paused_until["hydration"]=time.monotonic()+60
                         progress(db,error=code,action="waiting",error_lane=lane)
                         self.paused_until[lane]=time.monotonic()+(5 if code in MUTEX_ERRORS else 60)
             db.rollback()
@@ -424,9 +535,9 @@ class Consumer:
                     progress(db,action="waiting")
                 self.wait(2.2 if testing() or c["progress"].get("action")!="waiting" else 8)
             else:
-                self.wait(max(.05,min(3,float(opts.get("delay",.14)))))
+                self.wait(max(.05,daily_load.profile(opts)[1]))
 
-    def consume(self,db,b,c,lane,v,active):
+    def consume(self,db,b,c,lane,v,active,*,refresh=False):
         if not hold(db,ADMISSION):
             return False
         try:
@@ -437,12 +548,15 @@ class Consumer:
                 db.commit()
                 if not ready_for_lane(db,v,lane):
                     return False
-                return self.execute_lane(db,b,c,lane,v,active)
+                return self.execute_lane(db,b,c,lane,v,active,refresh=refresh)
             except Exception as exc:
                 db.rollback()
                 code=warning(exc)
                 if code in MUTEX_ERRORS or code.startswith("active_") or code=="space_reserve":
                     raise
+                if refresh:
+                    progress(db,error=code,error_lane="refresh",action="waiting")
+                    return False
                 attempts=int(v["facts"].get(lane+"_failures",0))+1
                 state="retry" if attempts<3 else "blocked"
                 change(db,v["version"],stages={lane:state},facts={lane+"_error":code,
@@ -455,7 +569,7 @@ class Consumer:
         finally:
             release(db,ADMISSION)
 
-    def execute_lane(self,db,b,c,lane,v,active):
+    def execute_lane(self,db,b,c,lane,v,active,*,refresh=False):
         version=v["version"]
         progress(db,action=lane)
         if lane=="local":
@@ -479,12 +593,19 @@ class Consumer:
             if self.channel is None and testing() and b.get("fixtures"):
                 self.channel=Replay(b["fixtures"])
             channel = self.channel if (permit or testing()) else None
-            state=pixiv.process(db,version,channel,active,b.get("history",{}))
+            state=pixiv.process(db,version,channel,active,b.get("history",{}),refresh=refresh)
             if state in ("transport","provider_response"):
                 self.transient+=1
             elif state=="ready":
                 self.transient=0
-            if state in BAD or self.transient>=3:
+            if self.transient>=3:
+                self.paused_until[lane] = time.monotonic()+300
+                progress(db,provider_backoff=(now()+timedelta(seconds=300)).isoformat())
+                self.transient=0
+            if state in BAD:
+                # Authentication failure only suspends the remote lane.
+                change(db,version,stages={"source":"awaiting_provider"} if not refresh else {},
+                       facts={"source_error":state})
                 pause_provider(db,state)
                 if self.channel:
                     self.channel.close()
@@ -493,7 +614,7 @@ class Consumer:
             if state in SOURCE_PENDING:
                 wait=2.1 if state=="cooldown" else 60 if state=="retry" else 300
                 if state=="awaiting_provider":
-                    wait=1800
+                    wait=1800 if not permit else 60
                 change(db,version,facts={"source_next":(now()+timedelta(seconds=wait)).isoformat()})
                 if state in ("cooldown","rate_limited"):
                     self.paused_until[lane]=time.monotonic()+(2.1 if state=="cooldown" else 300)

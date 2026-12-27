@@ -2,8 +2,8 @@
 
 <!-- CURRENT_PHASE: A3-DAILY-LIBRARY -->
 
-PR #154 已合并。当前执行 V27.2，验证自动入库、离线处理、来源证据、中文检索和日常界面。
-阶段契约为 `daily_library_v272`，统一入口 `scripts/check_phase_contract.py` 使用
+PR #154 已合并。V27.4 在 #155 核对历次漏项与日常新增，隔离通过后只读水合受信缺口，保护已发布结果，复核来源译名和中文查回。
+阶段契约为 `daily_library_v274`，统一入口 `scripts/check_phase_contract.py` 使用
 `--repo-root` 和 `--daily-evidence`。运行与回切见 docs/plans/daily-library.md。
 PR #153 冻结原替换，保持开放。下列历史授权仅适用于各自版本。
 

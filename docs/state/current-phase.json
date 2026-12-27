@@ -222,7 +222,7 @@
   "accepted_mainline_base": "48305a09d6dcb128bf2667f0480a41d69ed63a3a",
   "previous_phase_pr_number": 154,
   "comparison_head": "43771db7379c4d96498590ad227212156808a8d9",
-  "current_status": "A3_V272_REVIEW",
+  "current_status": "A3_V274_MANAGED_TRIAL",
   "manual_acceptance_status": "not_performed",
   "next_phase_started": false,
   "a2_release": {
@@ -232,8 +232,8 @@
   },
   "authorities": {
     "production": "managed_after_rehearsal",
-    "additive_migration": "reviewed_daily_tables_only",
-    "source_read": "selected_ready_only",
+    "additive_migration": "reviewed_v274_additive_only",
+    "source_read": "one_registered_root_ready_and_managed_hydration",
     "import_copy": "small_batch_then_verified_paths",
     "bounded_existing_downstream": "linked_only",
     "merge": false,
@@ -245,7 +245,20 @@
     "provider_network": "known_pixiv_metadata",
     "llm": "official_openai_minimal_text_200_usd_combined",
     "truth_mutation": false,
-    "auto_sync": "verified_app_lifetime_until_disabled"
+    "auto_sync": "verified_app_lifetime_until_disabled",
+    "cloud_read": {
+      "default": false,
+      "rollout": [
+        1,
+        10
+      ],
+      "rolling_hours": 24,
+      "bytes": 32000000000,
+      "items": 7000,
+      "attempts_per_version": 3,
+      "min_free_per_volume": 50000000000
+    },
+    "trial_included_usd": 5
   },
   "durable_links": [
     {
@@ -277,10 +290,12 @@
       "path": "docs/roadmap/current-mainline-roadmap.md"
     }
   ],
-  "updated_at": "2026-12-26",
-  "execution_plan_sha256": "902d3f18b6769c698c447258e5897e75e30abdae7396efd0e35c9b313128a9b5",
+  "updated_at": "2026-12-27",
+  "continuation_of": "c217727b4262d8e535db34aba3fa396e67f168cb",
+  "execution_plan_sha256": "e21eeeaeba103bc18db8f4857de2d8d43d001cd37b9b1c03c643d2bba3d2bb8c",
   "execution_window": {
     "agent_max_minutes": 240,
-    "handoff_minutes": 15
+    "handoff_minutes": 15,
+    "pause": "confirmed_openai_transport_until_owner_resume"
   }
 }

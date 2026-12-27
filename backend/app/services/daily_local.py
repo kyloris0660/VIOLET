@@ -10,7 +10,8 @@ from ..models import DynamicSourceItem, Media, TagTranslation
 from ..utils.search_parser import _translation_alias_trusted_for_search, invalidate_translation_cache
 from . import manual_sync_execute_service as core
 from .daily import POLICY, advance, change, current, digest, now, pack, row, sql
-from .daily_projection import existing_neighbours, key, parse_parenthetical, _unsafe_text_reason
+from .daily_projection import existing_neighbours, key, parse_parenthetical, _unsafe_text_reason, resolution
+from . import daily_lexicon as lex
 from .tag_localization_policy import is_translation_effectively_accepted, is_display_alias_manually_revoked
 from .tag_localization_service import _load_static_dict
 
@@ -39,7 +40,7 @@ def dictionary(db, words):
                 # A pending alias must not revoke the original concept or a trusted dictionary.
                 continue
             elif item.display_name and not is_display_alias_manually_revoked(item.display_name):
-                found[item.canonical_name] = (item.display_name, item.source)
+                found[item.canonical_name] = (item.display_name, "reviewed" if item.status=="reviewed" else item.source)
     return {k: v for k, v in found.items() if k not in blocked}, blocked
 
 
@@ -50,55 +51,114 @@ def queue_terms(db, entries):
         name = canonical(original) if kind == "word" else original
         ck = digest([POLICY, "zh-CN", kind, name, context])
         lang = "ja" if KANA.search(name) else "en" if EN.fullmatch(name) else "und"
-        requests[ck] = dict(k=ck, kind=kind, name=name, ctx=digest(context),
-            proof=pack({"policy": POLICY, "language": lang, "context": context, "target": "zh-CN"}))
+        status = "needs_context" if kind == "name" and not context.get("context") else "awaiting_budget"
+        requests[ck] = dict(k=ck, kind=kind, name=name, ctx=digest(context), status=status,
+            proof=pack({"policy": POLICY, "language": lang, "context": context, "target": "zh-CN",
+                         "origin":"public_provider_or_wd"}))
     if not requests:
         return {}
     db.execute(text("""INSERT INTO violet_daily_term(cache_key,kind,original,context_key,status,provenance)
-        VALUES(:k,:kind,:name,:ctx,'awaiting_budget',CAST(:proof AS jsonb))
-        ON CONFLICT(cache_key) DO NOTHING"""), list(requests.values()))
+        VALUES(:k,:kind,:name,:ctx,:status,CAST(:proof AS jsonb))
+        ON CONFLICT(cache_key) DO UPDATE SET status=excluded.status,provenance=excluded.provenance
+        WHERE violet_daily_term.status='awaiting_budget'
+          AND (excluded.status='needs_context' OR NOT (violet_daily_term.provenance ? 'origin'))"""), list(requests.values()))
     return {x.cache_key: x for x in sql(db, """SELECT cache_key,kind,original,status,result FROM violet_daily_term
         WHERE cache_key=ANY(:keys)""", keys=list(requests))}
 
 
-def lookup(db, words, *, work=None, revision=None, neighbours=None):
+def lookup(db, words, *, work=None, revision=None, neighbours=None, readings=None, provider=None, edits=None, negatives=()):
     words = sorted(set(x.strip() for x in words if x and x.strip() and not _unsafe_text_reason(x)))
     mapping, blocked = dictionary(db, words)
     known, decisions, requests = {}, {}, []
+    report = readings if readings is not None else {}
     for raw in words:
         name = canonical(raw)
+        candidates = (neighbours or {}).get(key(raw), set())
+        base, parenthetical = parse_parenthetical(raw)
+        match = resolution(candidates,parenthetical,words)
+        proposal = (provider or {}).get(raw)
+        value, origin, context = lex.reading(raw,base,parenthetical,words,candidates) if work else (None,None,parenthetical)
+        if not context and match:
+            context = next(iter(candidates))[2]
+        detail = report[raw] = {"status":"pending","lang":lex.language(raw),
+            "relation":"reused" if match else "none","candidates":len(candidates)}
+        if proposal:
+            detail["provider_language"] = lex.language(proposal)
+        manual=(edits or {}).get(raw)
+        if raw in negatives:
+            decisions[key(raw)]={"disposition":"cannot_link"}
+            detail["relation"]="cannot_link"
         if name in blocked:
             decisions[key(raw)] = {"manual_negative": True}
+            detail.update(status="withdrawn",relation="cannot_link")
             continue
-        candidates = (neighbours or {}).get(key(raw), set())
-        base, context = parse_parenthetical(raw)
-        if name in mapping:
-            known[raw] = mapping[name][0]
-        elif context or candidates:
-            requests.append(("name", raw, {"work": work, "revision": revision, "context": context}))
-        else:
-            requests.append(("word", raw, {}))
-        if context or len(candidates) > 1 or (candidates and not any(r == "work" and not c for _, r, c in candidates)):
-            other=None
+        if manual and manual["action"]=="withdraw":
+            # The editor withdraws this reading, not a separately proven identity.
+            detail.update(status="withdrawn",origin="manual")
+            value = None
+        proper = bool(parenthetical or candidates or context and origin == "context"
+                      or (work and lex.needs_context(raw)))
+        trusted = mapping.get(name)
+        if detail["status"] != "withdrawn" and trusted and (
+                (not proper and not value) or trusted[1] in ("manual","reviewed","owner")):
+            value,origin = trusted
+        if manual and manual["action"]=="label":
+            value,origin=manual["display"],"manual"
+        if value and not is_display_alias_manually_revoked(value):
+            if origin == "unchanged" or value == raw:
+                detail.update(status="original",origin=origin)
+            elif ZH.search(value) and not KANA.search(value):
+                known[raw] = value
+                detail.update(status="translated",origin=origin,display=value)
+                if proposal:
+                    detail["provider_support"] = "agrees" if proposal==value else "different"
+        if detail["status"] == "pending":
+            if proper:
+                detail["status"] = "awaiting_budget" if context else "needs_context"
+                requests.append(("name",raw,{"work":work,"revision":revision,"context":context}))
+            else:
+                detail["status"] = "awaiting_budget"
+                requests.append(("word",raw,{}))
+                detail["reason"]="public_term"
+        if raw not in negatives and (parenthetical or candidates) and not match:
+            # A lexical observation and a historic concept with no comparable
+            # context are not a pair. Never spend money on a missing endpoint.
+            detail["relation"] = ("ambiguous" if len(candidates)>1 else
+                "missing_other" if not candidates else "context_mismatch" if context else "missing_context")
             if context and len(candidates)==1:
-                cid, role, wc=next(iter(candidates))
+                cid,role,wc=next(iter(candidates))
                 if role=="character" and wc and key(wc)==key(context):
                     other=sql(db,"SELECT primary_display_name FROM blombooru_source_concepts WHERE id=:cid AND status='active'",
                               cid=cid).scalar()
-            requests.append(("relation", raw, dict(work=work, revision=revision, context=context, other=other,
-                candidates=sorted([str(cid), role, ctx or ""] for cid, role, ctx in candidates))))
+                    if other and key(other)!=key(raw) and not _unsafe_text_reason(other):
+                        detail["relation"]="awaiting_budget"
+                        requests.append(("relation",raw,dict(work=work,revision=revision,context=context,other=other,
+                            candidates=[[str(cid),role,wc]])))
     items = queue_terms(db, requests)
     missing = []
     for ck, item in items.items():
-        if item.status != "ready":
-            missing.append(ck)
-            continue
-        if item.kind == "relation":
-            decisions[key(item.original)] = item.result
-        elif item.result.get("display") and not is_display_alias_manually_revoked(item.result["display"]):
-            for raw in words:
-                if (canonical(raw) if item.kind == "word" else raw) == item.original:
-                    known[raw] = item.result["display"]
+        for raw in words:
+            if (canonical(raw) if item.kind == "word" else raw) != item.original or canonical(raw) in blocked:
+                continue
+            if item.kind != "relation" and report[raw]["status"] in ("withdrawn","original","translated"):
+                continue
+            detail = report[raw]
+            if item.status != "ready":
+                if ck not in missing:
+                    missing.append(ck)
+                if item.status not in ("awaiting_budget","upgrade"):
+                    detail["relation" if item.kind=="relation" else "status"]=item.status
+            elif item.kind == "relation":
+                decisions[key(raw)] = item.result
+                detail["relation"]=item.result.get("disposition","needs_review")
+            elif (raw not in known and item.result.get("display") and not KANA.search(item.result["display"])
+                  and ZH.search(item.result["display"]) and not is_display_alias_manually_revoked(item.result["display"])):
+                known[raw] = item.result["display"]
+                detail.update(status="translated",display=known[raw],origin=item.result.get("origin","model"))
+    if readings is not None:
+        # Identity decisions never overwrite term-cache metadata.
+        for raw in known:
+            decisions.setdefault(key(raw),{})["translation_origin"] = report[raw]["origin"]
     return known, decisions, missing
 
 
@@ -107,7 +167,21 @@ def source_terms(db, item):
                w=item["work"])
     page = info["metadata"][str(item["page"])]
     revision = digest((POLICY, info["revision"], item["work"], sorted(page["tags"])))
-    return lookup(db, page["tags"], work=item["work"], revision=revision, neighbours=existing_neighbours(db, page))
+    readings = {}
+    negatives=sql(db,"""SELECT original FROM violet_daily_term WHERE kind='relation' AND status='ready'
+       AND result->>'disposition'='cannot_link' AND provenance#>>'{context,revision}'=:rev
+       AND provenance#>>'{context,work}'=:w""",rev=revision,w=item["work"]).scalars().all()
+    result = lookup(db,page["tags"],work=item["work"],revision=revision,neighbours=existing_neighbours(db,page),
+                    readings=readings,provider=page.get("translated"),edits=item["facts"].get("corrections"),
+                    negatives=negatives)
+    unresolved = sum(v["relation"] not in ("reused","none","cannot_link","must_link") for v in readings.values())
+    change(db,item["version"],facts={"readings":readings,"reading_policy":lex.VERSION,
+        "relation_gaps":unresolved, "semantic_at":now().isoformat(),
+        "label_gaps":sum(x["status"] in ("needs_context","needs_review","withdrawn") for x in readings.values()),
+        "source_translated":len(result[0]), "source_total":len(page["tags"]),
+        "source_complete":bool(readings) and len(readings)==len(page["tags"]) and
+            all(v["status"] in ("translated","original") for v in readings.values())})
+    return result
 
 
 def localize(db, v):
@@ -155,13 +229,17 @@ def inherit_tag_ownership(db, v):
         s=v["scope"], m=v["media_id"], hash=v["content_hash"], wd=WD)
     if not owner or owner["live"]:
         return
+    transfer_links(db,v,owner["facts"])
+
+
+def transfer_links(db,v,facts):
     # Never re-claim deleted, edited, locked or human-confirmed rows.
     stamps = dict(sql(db, """SELECT tag_id,updated_at FROM blombooru_media_tags
         WHERE media_id=:m AND source='ai_wd' AND NOT is_locked""", m=v["media_id"]).all())
-    links = [link for link in owner["facts"]["own_tags"]
+    links = [link for link in (facts["own_tags"] + v["facts"].get("own_tags",[]))
              if stamps.get(link["tag"]) and stamps[link["tag"]].isoformat() == link["stamp"]]
     if links:
-        change(db, v["version"], facts={"own_tags":links, "wd":WD, "wd_done":True})
+        change(db, v["version"], facts={"own_tags":list({x["tag"]:x for x in links}.values()), "wd":WD, "wd_done":True})
 
 
 def process(db, version, active):
@@ -253,7 +331,8 @@ def active_terms(db, scope, *, ready=False, routes=("word","name")):
       SELECT t.* FROM needed n JOIN violet_daily_term t ON t.cache_key=n.k
       WHERE t.available<=now() AND t.status=ANY(:states)
         AND (:resolved OR (
-            (CASE WHEN t.status='upgrade' THEN 'dispute' ELSE t.kind END)=ANY(:routes)
+            (t.kind <> 'name' OR nullif(btrim(t.provenance#>>'{context,context}'),'') IS NOT NULL)
+            AND (CASE WHEN t.status='upgrade' THEN 'dispute' ELSE t.kind END)=ANY(:routes)
             AND ((t.kind <> 'relation' AND t.status <> 'upgrade') OR (
                 nullif(btrim(t.provenance#>>'{context,other}'),'') IS NOT NULL
                 AND nullif(btrim(t.provenance#>>'{context,context}'),'') IS NOT NULL))))
@@ -270,7 +349,7 @@ def recheck_terms(db,scope):
     words,blocked=dictionary(db,[x["original"] for x in usable]) if usable else ({},set())
     for t in usable:
         name=canonical(t["original"])
-        if name in words and name not in blocked:
+        if name in words and name not in blocked and (t["kind"]=="word" or words[name][1] in ("manual","owner","reviewed")):
             display,origin=words[name]
             sql(db,"""UPDATE violet_daily_term SET status='ready',result=CAST(:result AS jsonb),
                 updated=clock_timestamp() WHERE cache_key=:k AND status='awaiting_budget'""",
@@ -280,37 +359,91 @@ def recheck_terms(db,scope):
                 k=t["cache_key"])
     resolved=[x["cache_key"] for x in active_terms(db,scope,ready=True)]
     if resolved:
-        for field,lane,stage in (("source_terms_pending","source","source"),("local_terms_pending","local","translation")):
-            sql(db,f"""UPDATE violet_daily_item SET state='downstream',available=now(),
-                updated=clock_timestamp(),stages=stages||CAST(:new AS jsonb)
-                WHERE scope=:s AND live AND stages->>'{lane}'='ready'
-                AND jsonb_exists_any(facts->'{field}',:keys)""",
-                keys=resolved,new=pack({stage:"pending"}),s=scope)
+        # A re-read is not revocation of the last good source page.
+        sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
+              facts=(facts-'source_next')||jsonb_build_object('republish',true)
+              WHERE scope=:s AND live AND stages->>'source'='ready'
+              AND jsonb_exists_any(facts->'source_terms_pending',:keys)
+              AND coalesce(facts->>'republish','false')<>'true'""",keys=resolved,s=scope)
+        sql(db,"""UPDATE violet_daily_item SET state='downstream',available=now(),updated=clock_timestamp(),
+              stages=stages||'{"translation":"pending"}'::jsonb
+              WHERE scope=:s AND live AND stages->>'local'='ready'
+              AND jsonb_exists_any(facts->'local_terms_pending',:keys)""",keys=resolved,s=scope)
     db.commit()
+
+
+def apply_receipts(db, extra=None):
+    """Recover a committed response without requiring a still-valid spending window."""
+    from . import daily_budget as budget
+    records=sql(db,"""SELECT r.*,e.model,e.details FROM violet_daily_response r
+        JOIN violet_daily_expense e USING(request_id) WHERE e.state='settled'
+        AND (e.details->>'trial'='false' OR r.input_key=ANY(:keys)) AND e.details->>'prompt'=:prompt
+        AND (r.state='pending' OR r.input_key=ANY(:keys) OR (r.state='rejected' AND EXISTS(
+          SELECT 1 FROM jsonb_array_elements_text(r.terms) k JOIN violet_daily_term t
+          ON t.cache_key=k.value AND t.status IN ('awaiting_budget','upgrade'))))
+        ORDER BY r.updated LIMIT 100 FOR UPDATE OF r""",prompt=budget.PROMPT,keys=list(extra or {})).mappings().all()
+    for receipt in records:
+        kind,answer=receipt["details"]["kind"],receipt["result"]
+        keys=set(receipt["terms"]) | set((extra or {}).get(receipt["input_key"],[]))
+        result=dict(request=receipt["request_id"],prompt=budget.PROMPT,model=receipt["model"],
+                    answer=answer.get("answer","unusable"),origin="model")
+        state="needs_review"
+        if kind in ("word","name") and answer.get("answer")=="translation":
+            label=answer["display"]
+            if not _unsafe_text_reason(label) and not is_display_alias_manually_revoked(label):
+                state="ready"
+                result["display"]=label
+        elif kind=="relation" and answer.get("answer")=="uncertain":
+            state="upgrade"
+        elif kind in ("relation","dispute") and answer.get("answer")=="distinct":
+            state="ready"
+            result["disposition"]="cannot_link"
+        # A positive machine answer cannot merge identities.
+        sql(db,"""UPDATE violet_daily_term SET result=CAST(:data AS jsonb),status=:state,attempts=attempts+1,
+            updated=clock_timestamp() WHERE cache_key=ANY(:keys) AND status=:prior""",
+            data=pack(result),state=state,keys=list(keys),prior="upgrade" if kind=="dispute" else "awaiting_budget")
+        sql(db,"""UPDATE violet_daily_response SET terms=CAST(:terms AS jsonb),
+             state=CASE WHEN state='pending' THEN 'applied' ELSE state END,updated=clock_timestamp()
+             WHERE input_key=:key""",terms=pack(sorted(keys)),key=receipt["input_key"])
+    db.commit()
+    return bool(records)
 
 
 def consume_missing(db,binding,active):
     """Only public provider and WD labels. A model answer is never an identity decision by itself."""
     from . import daily_budget as budget
-    budget.check_book(binding.get("book"), now())
+    book=budget.reload_book(binding,now())
+    routes=book["verified_routes"]
     if not active():
         return False
-    words=[]
+    words, reuse = {},{}
     kind=None
-    for t in active_terms(db,binding["scope"],routes=binding["book"].get("verified_routes",{})):
+    for t in active_terms(db,binding["scope"],routes=routes):
         k=t["kind"] if t["status"]!="upgrade" else "dispute"
-        if k not in binding["book"].get("verified_routes",{}) or kind not in (None,k):
+        if k not in routes or kind not in (None,k):
             continue
         ctx=t["provenance"]["context"]
-        word=dict(key=t["cache_key"],label=t["original"],context=ctx.get("context"))
+        word=dict(key=t["cache_key"],label=t["original"],context=ctx.get("context"),
+                  language=t["provenance"].get("language","und"),refs=[t["cache_key"]])
         if k in ("relation","dispute"):
-            # Restrict disambiguation to an evidenced contextual pair. Never send ids.
-            other=ctx.get("other")
-            if not other or not ctx.get("context"):
-                continue
-            word.update(other=other)
+            word.update(other=ctx.get("other"))
+        model=routes[k]
+        ck=budget.semantic_key(k,word,model,book["model_versions"][model])
+        if ck in words:
+            words[ck]["refs"].append(t["cache_key"])
+            continue
+        found=row(db,"SELECT state FROM violet_daily_response WHERE input_key=:key",key=ck)
+        if found:
+            if found["state"] in ("reserved","unknown"):
+                sql(db,"UPDATE violet_daily_term SET available=now()+interval '1 hour' WHERE cache_key=:key",
+                    key=t["cache_key"])
+            else:
+                reuse.setdefault(ck,[]).append(t["cache_key"])
+            continue
         try:
-            budget.request(k,words+[word])
+            if t["provenance"].get("origin")!="public_provider_or_wd":
+                raise budget.BillingBlocked("unknown_origin")
+            budget.request(k,[*words.values(),word],model=model)
         except budget.BillingBlocked:
             if words:
                 break
@@ -318,30 +451,18 @@ def consume_missing(db,binding,active):
                    WHERE cache_key=:k""",k=t["cache_key"])
             continue
         kind=k
-        words.append(word)
+        words[ck]=word
         if len(words)==12:
             break
     db.commit()
+    if reuse:
+        apply_receipts(db,reuse)
+        recheck_terms(db,binding["scope"])
+        return True
     if not words or not active():
         return False
-    rid,receipt=budget.dispatch(db,binding,kind,words)
-    for word,answer in zip(words,receipt,strict=True):
-        result=dict(request=rid,prompt=budget.PROMPT,model=budget.ROUTE[kind],answer=answer["answer"])
-        state="needs_review"
-        if kind in ("word","name") and answer["answer"]=="translation":
-            label=answer["display"]
-            if not _unsafe_text_reason(label) and not is_display_alias_manually_revoked(label):
-                state="ready"
-                result["display"]=label
-        elif kind=="relation" and answer["answer"]=="uncertain":
-            state="upgrade"
-        elif kind in ("relation","dispute") and answer["answer"]=="distinct":
-            state="ready"
-            result["disposition"]="cannot_link"
-        sql(db,"""UPDATE violet_daily_term SET result=CAST(:data AS jsonb),status=:state,attempts=attempts+1,
-            updated=clock_timestamp() WHERE cache_key=:k AND status IN ('awaiting_budget','upgrade')""",
-            data=pack(result),state=state,k=word["key"])
-    db.commit()
+    budget.dispatch(db,binding,kind,list(words.values()))
+    apply_receipts(db)
     recheck_terms(db,binding["scope"])
     return True
 

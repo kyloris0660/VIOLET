@@ -2358,7 +2358,12 @@ def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Di
                         source_file = Path(source_io("daily_check", proof))
                     else:
                         source_file = _safe_source_file(root_path, relative_path)
-                    rel, preflight_reason = _relative_identity_and_preflight_reason(root_path, source_file)
+                    if daily_lease and daily_lease.stage:
+                        # This one verified private copy belongs to the original
+                        # relative path in the internal plan.
+                        rel, preflight_reason = relative_path, None
+                    else:
+                        rel, preflight_reason = _relative_identity_and_preflight_reason(root_path, source_file)
                     if not source_io("is_file", str(source_file)):
                         item_failure_reason = "source_missing"
                     else:
@@ -2391,7 +2396,7 @@ def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Di
                                 item_failure_reason = "content_changed_after_plan"
                         should_verify_content = is_import_work_item or is_retry_source_work_item or bool(expected_hash)
                         stored_hash = _stored_hash_for_version(planned_source_item, metadata)
-                        if (item_failure_reason is None and stored_hash
+                        if (not daily_lease and item_failure_reason is None and stored_hash
                                 and planned_source_item.media_id is None):
                             linked = db.query(Media).filter(Media.hash == stored_hash).first()
                             if linked is not None and lifecycle_app_media_exists(linked, storage_root=settings.STORAGE_ROOT):
@@ -2575,6 +2580,13 @@ def execute_manual_sync_run(db: Session, *, run_id: int, daily_lease=None) -> Di
             existing_media = None
             if current_content_hash:
                 existing_media = db.query(Media).filter(Media.hash == str(current_content_hash)).first()
+            if daily_lease:
+                if not daily_lease.active(db) or (daily_lease.stage and not daily_lease.stage["check"]()):
+                    run.status = "cancelled"
+                    break
+                if existing_media is not None:
+                    from .daily_cloud import ensure_copy
+                    ensure_copy(existing_media, source_file, proof, current_content_hash)
             if existing_media is not None and lifecycle_app_media_exists(existing_media, storage_root=settings.STORAGE_ROOT):
                 _bind_existing_media(db, run=run, item=item, media=existing_media, metadata=metadata)
                 if not source_item_downstream_complete(item):

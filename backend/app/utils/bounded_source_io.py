@@ -39,6 +39,23 @@ def _worker_main(conn):
                 elif op == "scan_page":
                     from .daily_io import page
                     result = page(entries, 512)
+                elif op == "daily_open":
+                    from .daily_handles import Win
+                    if entries is not None:
+                        entries.close()
+                    entries = Win().pages(*args[:3], lineage=args[3])
+                    result = None
+                elif op == "daily_page":
+                    result = next(entries, [])
+                elif op == "daily_provider":
+                    from .daily_handles import root_provider
+                    result = root_provider(*args)
+                elif op == "daily_placeholder":
+                    from .daily_handles import Win
+                    result = Win().preview(*args)
+                elif op == "daily_pull":
+                    from .daily_handles import Win
+                    result = Win().pull(*args[:3], bound=args[3])
                 elif op == "daily_root":
                     from .daily_io import root_identity
                     result = root_identity(*args)
@@ -106,7 +123,7 @@ class SourceIOWorker:
                 raise RuntimeError("source_metadata_worker_could_not_be_terminated")
             process.close()
 
-    def call(self, op, *args, timeout=DEFAULT_TIMEOUT):
+    def call(self, op, *args, timeout=DEFAULT_TIMEOUT, cancelled=None):
         started = time.monotonic()
         timeout = max(0.001, float(timeout))
         try:
@@ -125,6 +142,13 @@ class SourceIOWorker:
                 finally:
                     child.close()
             self.conn.send((op, args))
+            if cancelled is not None:
+                while time.monotonic() < started + timeout:
+                    if self.conn.poll(min(.25, max(0, started+timeout-time.monotonic()))):
+                        break
+                    if cancelled():
+                        self.close()
+                        raise SourceMetadataError({"reason": "cancelled", "worker_terminated": True})
             if not self.conn.poll(max(0, timeout - (time.monotonic() - started))):
                 pid = self.process.pid
                 self.close()

@@ -69,13 +69,16 @@ def visible_sql():
     return """
       FROM violet_daily_support s JOIN violet_daily_item i ON i.version=s.version
         AND i.live AND i.revision=s.revision AND i.media_id=s.media_id
+        AND i.stages->>'source' NOT IN ('conflict','private','remote_unavailable','identity_mismatch','page_mismatch')
       JOIN blombooru_source_metadata_records r ON r.id=i.record_id AND r.media_id=s.media_id
         AND r.provider='pixiv' AND r.status='metadata_complete'
         AND r.source_work_id=i.work AND r.source_page_index=i.page
         AND r.binding_revision=(i.facts->>'record_revision')::int
         AND r.provider_record_key='daily:'||i.version
       JOIN violet_daily_work w ON w.provider='pixiv' AND w.work=i.work
-        AND w.revision=i.facts->>'work_revision' AND w.state='ready'
+        AND w.state='ready' AND (w.revision=i.facts->>'work_revision'
+          OR jsonb_exists(coalesce(w.audit->'serving'->(i.page::text),'[]'::jsonb),i.facts->>'work_revision'))
+        AND jsonb_exists(w.metadata,i.page::text)
     """
 
 
@@ -91,7 +94,7 @@ OLD = """
  JOIN blombooru_source_concept_signals g ON g.id=e.signal_id AND g.status IN ('active','needs_review')
    AND r.status IN ('observed','active','accepted','metadata_complete') AND c.superseded_by_concept_id IS NULL
    AND NOT EXISTS(SELECT 1 FROM blombooru_source_concept_signal_links l
-     WHERE l.signal_id=g.id AND l.concept_id=c.id AND l.link_status<>'superseded' AND l.negative_reason_code IS NOT NULL)
+     WHERE l.signal_id=g.id AND l.concept_id=c.id AND l.link_status<>'superseded' AND l.negative_reason_code IS NOT NULL OFFSET 0)
 """
 
 
@@ -151,14 +154,34 @@ def search_ids(db, term):
     return result
 
 
+def filtered_ids(db, terms, provider, role=None, *, tags=False):
+    """Exact daily incidences, constrained by the same role as the requested chip."""
+    if provider not in (None,"","pixiv") or not installed(db):
+        return set()
+    values = {key(x) for x in terms if x and key(x) and not is_display_alias_manually_revoked(x)}
+    if not values:
+        return set()
+    names = {"artist":["artist","artist_alias","artist_name"], "creator":["artist","artist_alias"],
+             "author":["artist","artist_alias"], "character":["character"],"work":["work","title"],
+             "source_title":["title"]}
+    kinds = (["source_tag","translation","character","work","approved_alias","surface","context"]
+             if tags else names.get(role,[]) if role else [x for xs in names.values() for x in xs])
+    if not kinds:
+        return set()
+    return set(sql(db,"SELECT DISTINCT s.media_id " + visible_sql() +
+        " WHERE s.term=ANY(:keys) AND s.kind=ANY(:kinds)",keys=list(values),kinds=kinds).scalars())
+
+
 def details(db, media_id):
     if not installed(db):
         return []
     result = {}
-    for rec in sql(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence """ +
+    for rec in sql(db, """SELECT i.version,i.work,i.page,s.kind,s.label,s.node,s.evidence,
+                         i.facts->'readings' readings,i.revision,i.updated """ +
                    visible_sql() + " WHERE s.media_id=:m ORDER BY i.work,i.page,s.kind,s.term", m=media_id).mappings():
         x = result.setdefault(rec["version"], {"work": rec["work"], "page": rec["page"],
-                                                "provider": "Pixiv", "terms": []})
+                                                "provider": "Pixiv", "terms": [], "readings":rec["readings"] or {},
+                                                "edit":digest([rec["version"],rec["revision"],rec["updated"]])})
         if not _unsafe_text_reason(rec["label"]):
             x["terms"].append({"kind": rec["kind"], "label": rec["label"],
                                "origin": rec["evidence"]["origin"],
@@ -171,6 +194,24 @@ def clean_page(page):
     fields = {k: page.get(k) for k in ("work_id", "page_index", "page_count", "title",
                                       "creator_id", "creator_name", "creator_account", "tags", "normalizer_version")}
     fields["tags"] = list(fields.get("tags") or [])
+    # Only retain a provider translation paired with its normalized original.
+    # Absence and present-but-empty are distinct observations.
+    hints = {}
+    present = empty = 0
+    for pair in (page.get("raw") or {}).get("tags") or ():
+        if not isinstance(pair, dict) or "translated_name" not in pair:
+            continue
+        raw = normalize_source_text(pair.get("name"))
+        if raw not in fields["tags"]:
+            continue
+        present += 1
+        label = normalize_source_text(pair.get("translated_name"))
+        if not label:
+            empty += 1
+        elif len(label) <= 128 and not _unsafe_text_reason(label):
+            hints.setdefault(raw,set()).add(label)
+    fields["translated"] = {k:next(iter(v)) for k,v in hints.items() if len(v)==1}
+    fields["translation_fields"] = {"names":len(fields["tags"]),"present":present,"empty":empty}
     return fields
 
 
@@ -201,13 +242,43 @@ def existing_neighbours(db, page):
     raw = {key(t) for t in page["tags"] if key(t)}
     candidates = defaultdict(set)
     if raw:
+        # Anchor on the indexed signal keys. Keep the evidence and exclusion
+        # lookups correlated, including when the restored DB has cold statistics.
         for k, cid, role, context in sql(db, """
-           SELECT DISTINCT g.canonical_key,c.id,c.concept_type_hint,g.work_context_key """ + OLD + """
-           WHERE g.canonical_key=ANY(:keys) AND r.provider='pixiv' AND g.role_hint=c.concept_type_hint
-           AND g.source_kind IN ('pixiv_tag','provider_tag') AND c.concept_type_hint IN ('character','work')
-           AND g.status='active'""", keys=sorted(raw)):
+          SELECT DISTINCT g.canonical_key,c.id,c.concept_type_hint,g.work_context_key
+          FROM blombooru_source_concept_signals g
+          JOIN LATERAL (SELECT id,concept_id,signal_id FROM blombooru_source_concept_evidence
+            WHERE signal_id=g.id AND status='active' OFFSET 0) e ON true
+          JOIN blombooru_source_concepts c ON c.id=e.concept_id AND c.status='active'
+          WHERE g.canonical_key=ANY(:keys) AND g.status='active'
+            AND g.source_kind IN ('pixiv_tag','provider_tag') AND g.role_hint=c.concept_type_hint
+            AND c.concept_type_hint IN ('character','work') AND c.superseded_by_concept_id IS NULL
+            AND NOT EXISTS(SELECT 1 FROM blombooru_source_concept_signal_links l
+                 WHERE l.signal_id=g.id AND l.concept_id=c.id AND l.link_status<>'superseded'
+                 AND l.negative_reason_code IS NOT NULL OFFSET 0)
+            AND EXISTS(SELECT 1 FROM blombooru_source_concept_product_media_bindings b
+                 JOIN blombooru_source_concept_product_runs p ON p.id=b.product_run_id AND p.status='active'
+                 JOIN blombooru_source_metadata_records r ON r.id=b.source_metadata_record_id
+                 AND r.media_id=b.media_id AND r.binding_revision=b.source_revision
+                 WHERE b.evidence_id=e.id AND r.provider='pixiv'
+                 AND r.status IN ('observed','active','accepted','metadata_complete') OFFSET 0)""", keys=sorted(raw)):
             candidates[k].add((cid, role, context))
     return candidates
+
+
+def resolution(candidates, context, words):
+    """The same unambiguous match drives planning and publication."""
+    keys = {key(x) for x in words}
+    if context:
+        keys.add(key(context))
+    if len(candidates) != 1:
+        return None
+    cid, role, wc = next(iter(candidates))
+    if context and wc and key(context)!=key(wc):
+        return None
+    if (role == "work" and not wc and not context) or (wc and key(wc) in keys):
+        return cid,role
+    return None
 
 
 def projection(db, page, revision, translations=None, decisions=None):
@@ -252,29 +323,29 @@ def projection(db, page, revision, translations=None, decisions=None):
         candidates = old.get(k, set())
         # A prior approval must match the role AND work context. Competing
         # concept ids remain candidates, even if their visible labels match.
-        matching = [(cid, r) for cid, r, wc in candidates if
-                    (r == "work" and not wc) or (wc and key(wc) in context | {key(ctx)})]
-        if len(set(matching)) == 1 and len(candidates) == 1:
-            cid, role = matching[0]
-            anchor = "established:" + str(cid)
-            counts["reused"] += 1
-        elif candidates or ctx:
-            counts["pending"] += 1
+        matching = resolution(candidates,ctx,page["tags"])
         decision = decisions.get(k, {})
         if decision.get("disposition") == "cannot_link" or decision.get("manual_negative"):
-            anchor, role = "observation:" + digest((revision, k)), "source_tag"
             counts["cannot_link"] += 1
+        elif matching:
+            cid,role = matching
+            anchor = "established:" + str(cid)
+            counts["reused"] += 1
         elif (decision.get("disposition") == "must_link" and decision.get("revision") == revision
               and decision.get("policy") == POLICY and decision.get("role") in ("character", "work")
               and key(decision.get("context")) in context and decision.get("accepted") is True):
             role = decision["role"]
             anchor = "approved:" + digest((role, key(decision["context"]), decision["identity"]))
+            counts["reused"] += 1
             for alias in decision.get("aliases", ()):
                 put(anchor, "approved_alias", alias, "approved_context", raw)
+        elif candidates or ctx:
+            counts["pending"] += 1
         put(anchor, role, raw)
         translation = translations.get(raw)
-        if translation and is_translation_effectively_accepted(raw) and not is_display_alias_manually_revoked(translation):
-            put(anchor, "translation", translation, "zh-CN", raw)
+        if (translation and translation != raw and is_translation_effectively_accepted(raw)
+                and not decision.get("manual_negative") and not is_display_alias_manually_revoked(translation)):
+            put(anchor, "translation", translation, decision.get("translation_origin","zh-CN"), raw)
     return terms, counts
 
 
@@ -317,8 +388,8 @@ def apply_owned(db, item, page, work_revision, revision, terms, counts):
     added = set(terms) - set(before)
     diff = dict(added=len(added), removed=len(dropped), kept=len(before) - len(dropped))
     if live["revision"] == revision and before == terms:
-        if live["stages"]["source"] != "ready":
-            change(db, v, stages={"source":"ready"})
+        if live["stages"]["source"] != "ready" or live["facts"].get("republish"):
+            change(db, v, stages={"source":"ready"},facts={"republish":False})
         db.commit()
         return diff
     if live["revision"] != revision:
@@ -338,7 +409,7 @@ def apply_owned(db, item, page, work_revision, revision, terms, counts):
     counts.update(diff, nodes=len({n for n, _, _ in terms}),
                   affected_nodes=len({n for n, _, _ in set(terms) | set(before)}))
     change(db, v, revision=revision, stages={"source": "ready"}, facts={
-        "work_revision": work_revision, "record_revision": record.binding_revision,
+        "work_revision": work_revision, "record_revision": record.binding_revision, "republish":False,
         "source_at": now().isoformat(), "graph": counts})
     advance(db)
     db.commit()
@@ -349,6 +420,15 @@ def withdraw(db, version, reason="superseded"):
     """A missing root never calls this. Withdraw only positively superseded/rolled back versions."""
     item = row(db, "SELECT * FROM violet_daily_item WHERE version=:v AND live FOR UPDATE", v=version)
     if item:
+        # Transfer the precise ownership proof while the original row is still visible.
+        # A later classification change on another live origin must see the stamps.
+        if item["media_id"] and item["facts"].get("own_tags"):
+            heir = row(db,"""SELECT * FROM violet_daily_item WHERE media_id=:mid AND scope=:s
+                      AND content_hash=:h AND version<>:v AND live ORDER BY updated DESC LIMIT 1 FOR UPDATE""",
+                      mid=item["media_id"],s=item["scope"],h=item["content_hash"],v=version)
+            if heir:
+                from .daily_local import transfer_links
+                transfer_links(db,heir,item["facts"])
         change(db, version, live=False, state=reason, reason=reason)
         sql(db, """UPDATE blombooru_source_metadata_records SET status='superseded'
                WHERE id=:rid AND provider_record_key=:key AND binding_revision=:rev

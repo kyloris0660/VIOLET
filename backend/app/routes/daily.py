@@ -1,5 +1,8 @@
 """Authenticated, path-free views of the current daily scope only."""
 from urllib.parse import urlsplit
+import re
+
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
@@ -7,7 +10,8 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_admin_user, require_admin_mode
 from ..database import get_db
 from ..services import daily_worker as worker
-from ..services.daily import current, installed, now, pack, row, sql
+from ..services.daily import change, current, installed, now, pack, row, sql, digest
+from ..services import daily_cloud as cloud, daily_budget as billing
 from ..services.daily_projection import details, visible_sql
 from ..services.daily_budget import LIMIT, statement, BillingBlocked
 
@@ -19,7 +23,8 @@ PREDICATES = {
     "searchable":"""i.media_id IS NOT NULL AND (i.stages->>'source'='ready' OR
         (coalesce((i.facts->>'tags')::int,0)>0 AND i.stages->>'local'='ready'))""",
     "pending":"i.state IN ('queued','importing','downstream','retry')",
-    "translation":"i.state='awaiting_terms'",
+    "round":"i.facts->>'origin'='v274' AND i.stages->>'import'='new'",
+    "translation":"i.state IN ('awaiting_terms','needs_evidence')",
     "attention":"""(i.state IN ('attention','deferred','retry') OR i.stages->>'local'=ANY(:bad)
             OR i.stages->>'source'=ANY(:bad))""",
 }
@@ -40,7 +45,9 @@ def view(db,c):
         count(*) FILTER(WHERE i.stages->>'source'='ready') sources,
         count(*) FILTER(WHERE """+PREDICATES["searchable"]+""") searchable,
         count(*) FILTER(WHERE i.state='complete') complete,
-        count(*) FILTER(WHERE i.state='awaiting_terms') translating,
+        count(*) FILTER(WHERE i.state IN ('awaiting_terms','needs_evidence')) translating,
+        count(DISTINCT i.media_id) FILTER(WHERE i.facts->>'origin'='v274' AND i.stages->>'import'='new') added_round,
+        count(DISTINCT i.media_id) pictures,
         count(*) FILTER(WHERE i.state IN ('queued','importing','retry')) queued,
         count(*) FILTER(WHERE """+PREDICATES["attention"]+""") attention,
         count(*) FILTER(WHERE i.state='downstream') processing,
@@ -56,7 +63,7 @@ def view(db,c):
         count(*) FILTER(WHERE (i.facts->>'visible_at')::timestamptz>now()-interval '5 minutes') last_five,
         min((i.facts->>'visible_at')::timestamptz) FILTER(WHERE
             (i.facts->>'visible_at')::timestamptz>now()-interval '5 minutes') since
-        FROM violet_daily_item i WHERE i.live AND i.scope=:s""",s=c["scope"],bad=list(ATTENTION))
+        FROM violet_daily_item i WHERE (i.live OR i.facts->>'publication'='pending') AND i.scope=:s""",s=c["scope"],bad=list(ATTENTION))
     root=row(db,"SELECT id,is_active FROM blombooru_dynamic_source_roots WHERE id=:i",i=c["root_id"])
     count=totals["last_five"]
     eta=None
@@ -72,9 +79,9 @@ def view(db,c):
             finish=max(eta or 0,round((totals["total"]-totals["complete"])*elapsed/totals["recent_done"]))
     return {"installed":True,"finish":finish,"totals":dict(totals),"enabled":c["enabled"],"paused":c["paused"],
         "generation":c["generation"],"root":root.id if root else None,"active":root and root.is_active,
-        "release":c["release"][:12],"provider_stop":c["options"].get("provider_stop"),"progress":c["progress"],"runtime":worker.BOOT["consumer"],
+        "release":c["release"][:12],"provider_stop":c["options"].get("provider_stop"),"progress":{k:v for k,v in c["progress"].items() if k!="scan_debt"},"runtime":worker.BOOT["consumer"],
         "eta":eta,"lanes":{k:bool(c["options"].get(k)) for k in
-          ("released","import","local","online","source","paid","scan_only")}}
+          ("released","import","local","online","source","paid","scan_only","hydration")}}
 
 
 @router.get("/status")
@@ -85,16 +92,49 @@ def status(response: Response, db: Session=Depends(get_db), more: bool=False):
         return {"installed":False}
     result=view(db,c)
     if more:
+        result["coverage"]=dict(row(db,"""WITH support AS (
+           SELECT s.version,bool_or(s.kind='translation') translated """+visible_sql()+"""
+           WHERE i.scope=:s GROUP BY s.version), per_image AS (
+           SELECT i.media_id, bool_or(i.facts->>'origin'='v274' AND i.stages->>'import'='new') fresh,
+             bool_or(s.version IS NOT NULL) src, bool_or(coalesce(s.translated,false)) named,
+             bool_or(coalesce(s.translated,false) OR
+                (i.stages->>'local'='ready' AND coalesce((i.facts->>'translated')::int,0)>0)) zh,
+             bool_and(coalesce(i.facts->>'source_complete'='true',false))
+                FILTER(WHERE s.version IS NOT NULL) full_names,
+             bool_and(i.state='complete') done
+           FROM violet_daily_item i LEFT JOIN support s ON s.version=i.version
+           WHERE i.scope=:s AND i.live AND i.media_id IS NOT NULL GROUP BY i.media_id)
+           SELECT count(*) FILTER(WHERE fresh) added, count(*) FILTER(WHERE fresh AND src) sources,
+             count(*) FILTER(WHERE fresh AND zh) chinese,count(*) FILTER(WHERE fresh AND src AND zh) both,
+             count(*) FILTER(WHERE fresh AND named) translated,count(*) FILTER(WHERE fresh AND full_names) full_names,
+             count(*) FILTER(WHERE fresh AND done) complete FROM per_image""",s=c["scope"]))
+        result["cloud"]=dict(row(db,"""SELECT count(*) attempts,
+             count(*) FILTER(WHERE status='published') success,
+             count(*) FILTER(WHERE status IN ('failed','cancelled','unknown')) failed,
+             count(*) FILTER(WHERE status='reserved') running,max(started) last_run,
+             count(*) FILTER(WHERE status='staged') staged
+             FROM violet_daily_attempt WHERE scope=:s""",s=c["scope"]))
+        result["cloud"].update(cloud.usage(db),authorized=bool(c["options"].get("cloud_step")),
+             supported=True,mode=c["options"].get("cloud_step"),can_enable=c["options"].get("validated_release")==c["release"],
+             reasons=dict(sql(db,"""SELECT coalesce(status,reason),count(*) FROM violet_daily_gap
+               WHERE scope=:s AND state NOT IN ('published','stale') GROUP BY 1""",s=c["scope"]).all()))
+        result["issues"]=dict(sql(db,"""SELECT coalesce(reason,state),count(*) FROM violet_daily_item
+            WHERE scope=:s AND (live OR facts->>'publication'='pending')
+            AND state IN ('attention','deferred','retry','needs_evidence','awaiting_terms') GROUP BY 1""",
+            s=c["scope"]).all())
         amount=row(db,"""SELECT count(*) requests, coalesce(sum(charged),0) settled,
             coalesce(sum(ceiling) FILTER(WHERE charged IS NULL),0) pending
             FROM violet_daily_expense WHERE settled IS NULL OR
             settled>=date_trunc('month',now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'""")
-        result["budget"]={"local":dict(amount),"limit":LIMIT,"remaining":None,"verified":False}
+        result["budget"]={"local":dict(amount),"limit":LIMIT,"remaining":None,"verified":False,"candidates":list(billing.RATES),
+             "reason":c["progress"].get("paid","reconciliation_required"),
+             "trial":int(sql(db,"SELECT coalesce(sum(ceiling),0) FROM violet_daily_expense WHERE details->>'trial'='true'").scalar())}
         if c["options"].get("paid"):
             try:
                 binding=worker.read_binding(db)
-                balance=statement(db,binding.get("book"),now())
-                result["budget"].update(**balance,verified=True)
+                book=billing.reload_book(binding,now())
+                balance=statement(db,book,now())
+                result["budget"].update(**balance,verified=True,routes=book["verified_routes"])
             except (BillingBlocked,ValueError,OSError):
                 pass
         result["terms"]=sql(db,"""SELECT count(DISTINCT k) FROM violet_daily_item i
@@ -116,8 +156,9 @@ def items(response: Response, kind: str="all", start: int=0, db: Session=Depends
         i.facts->>'source_error' AS source_error,i.facts->>'visible_at' AS visible,
         i.facts->>'source_at' AS source_at,i.facts->>'local_at' AS local_at,
         i.facts->>'complete_at' AS complete_at,i.work,i.page,i.attempts,
-        left(i.version,8) AS label FROM violet_daily_item i WHERE i.live AND i.scope=:s AND """
-        +PREDICATES[kind]+" ORDER BY i.updated DESC,i.version LIMIT 25 OFFSET :offset",
+        left(i.version,8) AS label FROM violet_daily_item i WHERE
+        (i.live OR (i.facts->>'publication'='pending' AND i.media_id IS NULL)) AND i.scope=:s AND """
+        +PREDICATES[kind]+" ORDER BY i.first_seen DESC,i.version LIMIT 25 OFFSET :offset",
         s=c["scope"],bad=list(ATTENTION),offset=start).mappings().all()
     return {"items":[dict(x) for x in data[:24]],"more":len(data)>24}
 
@@ -136,12 +177,60 @@ def provenance(media_id:int,response:Response,db: Session=Depends(get_db)):
     return {"items":[dict(x) for x in rows],"sources":details(db,media_id) if rows else []}
 
 
+class Correction(BaseModel):
+    edit: str = Field(min_length=64,max_length=64)
+    original: str = Field(min_length=1,max_length=256)
+    action: str
+    display: str = Field(default="", max_length=80)
+
+
+def same_origin(request):
+    origin=urlsplit(request.headers.get("origin",""))
+    return (request.headers.get("x-violet-intent")=="daily" and origin.netloc==request.url.netloc
+            and origin.scheme==request.url.scheme and origin.hostname in ("127.0.0.1","localhost","::1"))
+
+
+@router.post("/media/{media_id}/correction",dependencies=[Depends(require_admin_mode)])
+def correct(media_id:int, data:Correction, request:Request, db: Session=Depends(get_db)):
+    from ..services.daily_projection import _unsafe_text_reason
+    from ..services.tag_localization_policy import is_display_alias_manually_revoked
+    if not same_origin(request):
+        raise HTTPException(403,"same_origin_required")
+    if data.action not in ("label","withdraw","restore") or (data.action=="label" and (
+            not re.search("[一-龥]",data.display) or re.search("[ぁ-ヿ]",data.display) or _unsafe_text_reason(data.display)
+            or is_display_alias_manually_revoked(data.display))):
+        raise HTTPException(422,"invalid_label")
+    c=activation(db,lock=True)
+    if not c or not c["enabled"] or c["paused"]:
+        raise HTTPException(409,"paused")
+    b=worker.read_binding(db)
+    if (c["scope"],c["release"])!=(b["scope"],b["release"]):
+        raise HTTPException(409,"changed")
+    for i in sql(db,"""SELECT * FROM violet_daily_item WHERE live AND scope=:s AND media_id=:m
+               AND stages->>'source'='ready' FOR UPDATE""",s=c["scope"],m=media_id).mappings():
+        if digest([i["version"],i["revision"],i["updated"]]) != data.edit:
+            continue
+        if data.original not in i["facts"].get("readings",{}):
+            raise HTTPException(409,"changed")
+        edits=dict(i["facts"].get("corrections",{}))
+        if data.action=="restore":
+            edits.pop(data.original,None)
+        else:
+            edits[data.original]=dict(action=data.action,display=data.display.strip() if data.action=="label" else "",
+                at=now().isoformat())
+        change(db,i["version"],facts={"corrections":edits,"republish":True,"source_next":now().isoformat()},
+               state="downstream", available=now())
+        db.commit()
+        worker.WAKE.set()
+        return {"queued":True}
+    raise HTTPException(409,"changed")
+
+
 @router.post("/{action}",dependencies=[Depends(require_admin_mode)])
 def update(action:str, request:Request, generation:int, db: Session=Depends(get_db)):
-    origin=urlsplit(request.headers.get("origin",""))
-    if (request.headers.get("x-violet-intent")!="daily" or origin.netloc!=request.url.netloc
-            or origin.scheme!=request.url.scheme or origin.hostname not in ("127.0.0.1","localhost","::1")
-            or action not in ("pause","resume","disable","enable","retry","check")):
+    toggles={"cloud-off":{"hydration":False},"cloud-on":{"hydration":True},"paid-off":{"paid":False},
+             "source-off":{"online":False,"provider_stop":"manual"},"source-on":{"online":True,"provider_stop":None}}
+    if not same_origin(request) or action not in ("pause","resume","disable","enable","retry","check",*toggles):
         raise HTTPException(403,"same_origin_required")
     c=activation(db,lock=True)
     if not c or c["generation"]!=generation:
@@ -150,13 +239,21 @@ def update(action:str, request:Request, generation:int, db: Session=Depends(get_
         raise HTTPException(409,"disabled")
     if action in ("retry","check") and c["paused"]:
         raise HTTPException(409,"paused")
-    if action in ("enable","resume","check","retry"):
+    if action in ("enable","resume","check","retry","cloud-on","source-on"):
         try:
             b=worker.read_binding(db)
             if (b["release"],b["root_id"],b["scope"])!=(c["release"],c["root_id"],c["scope"]):
                 raise ValueError("scope_changed")
         except (ValueError,OSError):
             raise HTTPException(409,"scope_changed") from None
+    if action=="cloud-on" and (not cloud.authority(b) or c["options"].get("validated_release")!=b["release"]):
+        raise HTTPException(409,"cloud_not_admitted")
+    if action=="source-on" and (not b.get("provider") or b.get("isolated")):
+        raise HTTPException(409,"source_not_admitted")
+    if action=="source-on":
+        sql(db,"""UPDATE violet_daily_item SET available=now(),facts=facts-'source_next',
+            updated=clock_timestamp() WHERE live AND scope=:s AND state='downstream'
+            AND stages->>'source'='awaiting_provider'""",s=c["scope"])
     if action=="retry":
         # Reset only eligibility dates, never budgets, provider counters, manual decisions or terminal states.
         sql(db,"""UPDATE violet_daily_item SET available=now(),facts=facts-'local_next'-'source_next',
@@ -165,8 +262,8 @@ def update(action:str, request:Request, generation:int, db: Session=Depends(get_
             s=c["scope"])
     sql(db,"""UPDATE violet_daily_control SET enabled=:on, paused=:pause, generation=generation+1,
         options=options||CAST(:opts AS jsonb),updated=clock_timestamp() WHERE id=1""",
-        on=action!="disable",pause=action in ("pause","disable"),
-        opts=pack({"check":True} if action in ("check","retry") else {}))
+        on=action!="disable",pause=c["paused"] if action in toggles else action in ("pause","disable"),
+        opts=pack({"check":True} if action in ("check","retry") else toggles.get(action,{})))
     db.commit()
     worker.WAKE.set()
     return {"ok":True,"generation":generation+1}

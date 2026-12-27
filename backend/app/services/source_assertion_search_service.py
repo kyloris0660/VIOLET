@@ -197,20 +197,12 @@ def _tag_names_for_source_keys(db: Session | None, keys: set[str]) -> set[str]:
     cache_key = "source_soft_search_translation_alias_map_v1"
     translated_names: set[str] = set()
     if cache_key not in db.info:
-        from ..utils.search_parser import _translation_alias_map
+        from ..utils.search_parser import _load_db_alias_cache
 
-        rows = (
-            db.query(TagTranslation)
-            .filter(TagTranslation.language == "zh-CN", TagTranslation.status != "rejected")
-            .all()
-        )
-        alias_map = _translation_alias_map(rows)
-        by_key: dict[str, set[str]] = {}
-        for alias, canonical_names in alias_map.items():
-            alias_key = canonical_source_key(alias)
-            if alias_key:
-                by_key.setdefault(alias_key, set()).update(canonical_names)
-        db.info[cache_key] = by_key
+        # Same request, same trust/priority resolver. Never cache across users.
+        alias_map = _load_db_alias_cache(db)
+        db.info[cache_key] = {k.removeprefix("__canonical_alias__:"):set(v) for k,v in alias_map.items()
+                              if k.startswith("__canonical_alias__:")}
     translation_map = db.info[cache_key]
     for key in keys:
         translated_names.update(translation_map.get(key, set()))
@@ -721,10 +713,10 @@ def _apply_assertion_filter(
         role=criteria.asserted_role,
         include_needs_review=include_needs_review,
     )
-    if condition is None:
-        return query.filter(false())
-
-    return query.filter(condition)
+    from .daily_projection import filtered_ids
+    daily = filtered_ids(db, keys, criteria.provider, criteria.asserted_role)
+    return query.filter(or_(condition if condition is not None else false(), Media.id.in_(daily)) if daily
+                        else condition if condition is not None else false())
 
 
 def _apply_source_tag_filter(query: Query, criteria: SourceTagFilter, *, db: Session | None = None) -> Query:
@@ -736,10 +728,11 @@ def _apply_source_tag_filter(query: Query, criteria: SourceTagFilter, *, db: Ses
         tag_keys.update(_source_concept_key_candidates(criteria.observation_key))
 
     condition = _source_tag_condition(tag_keys, provider=criteria.provider)
-    if condition is None:
-        return query.filter(false())
-
-    return query.filter(condition)
+    from .daily_projection import filtered_ids
+    daily = filtered_ids(db, tag_keys, criteria.provider, tags=True)
+    if daily:
+        return query.filter(or_(condition if condition is not None else false(), Media.id.in_(daily)))
+    return query.filter(condition if condition is not None else false())
 
 
 def apply_source_layer_filters(
@@ -930,6 +923,11 @@ def _resolve_assertion_label(db: Session, value: str, *, include_needs_review: b
     if not row:
         name_row = _lookup_name_observation_label(db, criteria, include_needs_review=include_needs_review)
         if not name_row:
+            count = _count_assertion_media(db,criteria,include_needs_review=include_needs_review)
+            if count:
+                return dict(type="source_assertion",layer="source_assertion",provider=criteria.provider,
+                    display_name=criteria.normalized_input or criteria.canonical_name_key or value,
+                    search_param="source_assertion",search_value=value,is_entity_truth=False,result_media_count=count)
             return {
                 "type": "source_assertion",
                 "layer": "source_assertion",
@@ -1031,6 +1029,11 @@ def _resolve_source_tag_label(db: Session, value: str) -> dict[str, Any]:
     query = _filter_source_tag_lookup_query(query, criteria)
     row = query.order_by(SourceTagObservation.raw_tag.asc()).first()
     if not row:
+        count = _count_source_tag_media(db,criteria)
+        if count:
+            return dict(type="source_tag",layer="source_tag",provider=criteria.provider,
+                display_name=criteria.normalized_tag or criteria.canonical_tag_key or value,
+                search_param="source_tag",search_value=value,is_entity_truth=False,result_media_count=count)
         return {
             "type": "source_tag",
             "layer": "source_tag",
@@ -1082,16 +1085,7 @@ def _count_assertion_media(db: Session, criteria: SourceAssertionFilter, *, incl
 
 
 def _count_source_tag_media(db: Session, criteria: SourceTagFilter) -> int:
-    query = (
-        db.query(func.count(func.distinct(SourceMetadataRecord.media_id)))
-        .select_from(SourceTagObservation)
-        .join(SourceMetadataRecord, SourceTagObservation.source_metadata_record_id == SourceMetadataRecord.id)
-        .filter(
-            SourceMetadataRecord.media_id.isnot(None),
-            SourceTagObservation.status.in_(ACTIVE_SOURCE_TAG_STATUSES),
-        )
-    )
-    return int(_filter_source_tag_lookup_query(query, criteria).scalar() or 0)
+    return int(_apply_source_tag_filter(db.query(Media.id),criteria,db=db).count() or 0)
 
 
 def preview_source_assertion_promotion(

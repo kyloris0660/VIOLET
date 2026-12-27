@@ -38,7 +38,7 @@ def root_identity(directory):
     return hashlib.sha256(f"{st.st_dev}:{st.st_ino}:{os.path.normcase(root)}".encode()).hexdigest()
 
 
-def check_path(root, relative, fingerprint, size, mtime_ns):
+def check_path(root, relative, fingerprint, size, mtime_ns, fid=None):
     root = Path(root)
     if root_identity(root) != fingerprint:
         raise OSError("root_changed")
@@ -50,6 +50,8 @@ def check_path(root, relative, fingerprint, size, mtime_ns):
         if part != Path("."):
             plain(root / part, True)
     st = plain(target)
+    if (fid and os.name == "nt" and int.from_bytes(bytes.fromhex(fid), "little") != st.st_ino):
+        raise OSError("source_file_identity_changed")
     if ((st.st_size, st.st_mtime_ns) != (size, mtime_ns) or target.resolve(strict=True) != target
             or st.st_mtime_ns > time.time_ns() - 2_000_000_000):
         raise OSError("source_version_changed")

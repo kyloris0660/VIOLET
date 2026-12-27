@@ -36,7 +36,16 @@
         model_changed:'模型已变化', writer_busy:'已有同步进程', activation_mismatch:'等待核准版本',
         class_changed:'分类已调整', permission_denied:'无法访问', release_changed:'版本已变化',
         localization:'等候译名或关联', not_configured:'未启用', anime:'动漫', illustration:'插画',
-        non_anime:'非动漫', unknown:'不确定', unclassified:'尚未分类'
+        non_anime:'非动漫', unknown:'不确定', unclassified:'尚未分类',needs_context:'缺少作品语境',
+        needs_evidence:'待补证据', missing_other:'无可比对象', ambiguous:'有同名歧义', context_mismatch:'作品语境不同',
+        translated:'已有译名',original:'保留原词',withdrawn:'已撤回',reused:'沿用已核关系',cannot_link:'不关联',
+        manual:'手动停用',published:'已入库',staged:'已下载并校验',downloading:'正在下载',cancelled:'已取消',
+        rolling_limit:'达到 24 小时限额', access_denied:'无读取权限',provider_offline:'等待 iCloud 恢复',
+        historical_gap:'历史漏图',unregistered:'未登记图片',changed:'文件换版',restore:'副本缺失',
+        manual_hold:'等待复核',needs_review:'需要复核',interrupted:'中断后待续',stage_review:'暂存待核',
+        missing_context:'缺少可核语境',source_changed:'来源版本变化', stage_changed:'暂存校验未通过',
+        file_changed:'文件已更换',partial_read:'未读完',import_review:'入库待核',
+        provider_or_read:'提供方或读取异常',attempts_exhausted:'尝试已用完',cache_incomplete:'缓存不完整'
     };
     const label = v => state[v] || (v ? '需检查' : '未开始');
     const section = document.body.dataset.section;
@@ -58,13 +67,14 @@
     const main=one('#main-scroll');
     if (grid || one('#album-contents') || center) {
         document.addEventListener('click', e => {
-            if (!e.target.closest('a[href^="/media/"]')) return;
+            if (!e.target.closest('a[href^="/media/"]')||e.target.closest('.v-trace')) return;
             const ids=[...new Set(all('#gallery-grid .gallery-item a,#album-contents .gallery-item a,#v-list a.v-row')
                 .map(a=>a.pathname.match(/^\/media\/(\d+)$/)?.[1]).filter(Boolean))];
-            sessionStorage.setItem(backKey,JSON.stringify({where:location.pathname+location.search,y:main.scrollTop,ids}));
+            sessionStorage.setItem(backKey,JSON.stringify({where:location.pathname+location.search,y:main.scrollTop,ids,
+                focus:e.target.closest('a[href^="/media/"]').pathname,slot:e.target.closest('.v-row')?.dataset.slot}));
         },true);
         const prev=JSON.parse(sessionStorage.getItem(backKey)||'null');
-        if (prev?.where === location.pathname+location.search && prev.y>0) {
+        if (!center && prev?.where === location.pathname+location.search && prev.y>0) {
             const observer = new MutationObserver(() => {
                 if (main.scrollHeight >= prev.y + main.clientHeight - 4) {
                     main.scrollTop=prev.y;
@@ -132,6 +142,47 @@
     const termKinds={title:'作品',work_id:'作品号',page:'页码',artist:'作者',artist_alias:'作者别名',
         artist_name:'署名',context:'作品语境',surface:'原词片段',translation:'中文',source_tag:'原词',
         work:'作品关联',character:'角色关联',approved_alias:'有据别名'};
+    const origins={lexicon:'插画词典',title:'作品名对照',context:'同页作品语境',static:'内置词典',
+        manual:'人工修正',reviewed:'人工复核',model:'模型',llm:'已有译名',unchanged:'原名'};
+    const displayTerm=(word,name)=>{
+        const link=el('a',name||word,'v-link');
+        link.href='/?q='+encodeURIComponent(/[\s:]/.test(word)?'"'+word.replaceAll('"','')+'"':word);
+        return link;
+    };
+    function sourceRow(id,x,original,info){
+        const row=el('div',undefined,'v-reading');
+        const text=el('div');
+        text.append(displayTerm(original));
+        if(info.display) text.append(el('span',' → '),displayTerm(info.display));
+        const reason=[info.status==='withdrawn'?'已撤回译名':origins[info.origin]||label(info.status)];
+        if(info.provider_support==='agrees')reason.push('来源译名一致');
+        if(info.provider_support==='different')reason.push('外部译名另存，未采用');
+        if(info.relation&&info.relation!=='none') reason.push(label(info.relation));
+        text.append(el('small',reason.join(' · '),'v-muted'));
+        const menu=el('details'), summary=el('summary','纠错','v-link');
+        menu.append(summary);
+        const field=el('input');field.type='text';field.placeholder='修正为简体中文';field.maxLength=80;
+        field.setAttribute('aria-label','更正 '+original);menu.append(field);
+        const result=el('small');result.setAttribute('role','status');
+        for(const [action,title] of [['label','保存译名'],['withdraw','撤回译名'],['restore','恢复自动']]){
+            const button=el('button',title,'v-action');
+            button.type='button';
+            button.onclick=async()=>{
+                if(action==='label'&&!field.value.trim()) {field.focus();return;}
+                button.disabled=true;
+                try {
+                    await get('media/'+id+'/correction',{method:'POST',headers:{'X-Violet-Intent':'daily','Content-Type':'application/json'},
+                        body:JSON.stringify({edit:x.edit,action,original,display:field.value.trim()})});
+                    result.textContent='已登记，仅更新此页。处理后刷新查看。';
+                } catch(error) {
+                    result.textContent=error.message==='403'?'请在本机开启管理模式。':error.message==='422'?'请填写有效中文。':'请检查同步状态并刷新。';
+                } finally {button.disabled=false;}
+            };
+            menu.append(button);
+        }
+        menu.append(result);row.append(text,menu);
+        return row;
+    }
     const detail = async () => {
         const id=location.pathname.match(/^\/media\/(\d+)/)?.[1];
         if (!id || !proof) return;
@@ -147,13 +198,16 @@
                 const heading=el('h3','Pixiv · '+x.work+' / p'+x.page,'v-subheading');
                 proof.append(heading);
                 const wrap=el('div',undefined,'v-terms');
+                const readings=x.readings||{};
                 for (const t of x.terms) {
+                    if(t.kind==='translation'||Object.hasOwn(readings,t.label))continue;
                     const tag=el('a',undefined,'v-term');
                     tag.append(el('small',termKinds[t.kind]||'来源'),el('span',t.original?t.original+' · '+t.label:t.label));
                     tag.href='/?q='+encodeURIComponent(/[\s:]/.test(t.label)?'"'+t.label.replaceAll('"','')+'"':t.label);
                     wrap.append(tag);
                 }
                 proof.append(wrap);
+                for(const [raw,info] of Object.entries(readings)) proof.append(sourceRow(id,x,raw,info));
             }
             for (const item of a.items) {
                 if (item.stages.source!=='ready') proof.append(el('p','来源 · '+label(item.stages.source),'v-muted'));
@@ -172,10 +226,11 @@
     };
     if (proof) detail();
     if (!center && !one('[data-daily-brief]')) return;
-    const filterNames=['all','new','duplicate','source','searchable','pending','translation','attention'];
+    const filterNames=['all','round','new','duplicate','source','searchable','pending','translation','attention'];
     const requested=new URLSearchParams(location.search).get('kind');
     let kind=filterNames.includes(requested)?requested:'all';
-    let start=0, generation=0, latest=null, busy=false, activeRequest=0, lastList='';
+    const offset=Number(new URLSearchParams(location.search).get('start'));
+    let start=Number.isSafeInteger(offset)&&offset>=0&&offset<=1000000&&offset%24===0?offset:0, generation=0, latest=null, busy=false, activeRequest=0, lastList='';
     const enableLabels={pause:'暂停',resume:'继续',enable:'启用自动同步',disable:'关闭自动同步'};
     function renderStatus(x) {
         const t=x.totals;
@@ -201,7 +256,7 @@
         say('#v-root','日常目录 #'+x.root+(x.active?'':' · 未连接'));
         say('#v-state',message);
         say('#v-time','上次扫描 '+ago(x.progress.scan_at)+'　·　上次处理 '+ago(x.progress.success));
-        const metrics=[['已发现',t.total,'all'],['新入库',t.added,'new'],['补来源',t.sources,'source'],
+        const metrics=[['来源版本',t.total,'all'],['本轮新增图片',t.added_round,'round'],['有来源',t.sources,'source'],
             ['可检索',t.searchable,'searchable'],['待补词',t.translating,'translation'],['需处理',t.attention,'attention']];
         const panel=one('#v-metrics');
         if (!panel.children.length) {
@@ -210,12 +265,19 @@
             }
         }
         metrics.forEach(([,count],i)=>panel.children[i].lastChild.textContent=amount(count));
+        const coverage=x.coverage, cloud=x.cloud, scan=x.progress.scan||{};
+        say('#v-coverage','本轮新增 '+amount(coverage.added)+' 张　·　中文 '+amount(coverage.chinese)
+            +'　·　来源 '+amount(coverage.sources)+'　·　两者都有 '+amount(coverage.both)
+            +'　·　有来源译名 '+amount(coverage.translated)+'　·　原词处理齐 '+amount(coverage.full_names)
+            +'　·　适用步骤全齐 '+amount(coverage.complete));
+        const reasons=obj=>Object.entries(obj).map(([k,n])=>label(k)+' '+amount(n)).join(' · ');
+        say('#v-remains','历次去重后 '+amount(t.pictures)+' 张。待处理按版本统计。'+reasons(x.issues));
         const done=t.added+t.duplicates;
         one('#v-progress').max=t.total||1;
         one('#v-progress').value=done;
         say('#v-eta','入库与去重 '+amount(done)+' / '+amount(t.total)+' 个来源版本　·　'+amount(t.queued)+' 待入库');
         const imp=!t.queued?'本批无待入库':x.eta===null?'入库耗时待估算':'入库还需约 '+Math.ceil(x.eta/60)+' 分钟';
-        const finish=t.complete===t.total?'适用步骤已完成':x.finish!=null?'全部还需约 '+Math.ceil(x.finish/60)+' 分钟':
+        const finish=t.complete===t.total&&!Object.keys(cloud.reasons).length&&!scan.unscanned&&!scan.needs_review?'适用步骤已完成':x.finish!=null?'全部还需约 '+Math.ceil(x.finish/60)+' 分钟':
             '全部耗时未定'+(t.translating?'，有待补词项':t.attention?'，有待处理项':'，正在积累样本');
         say('#v-latest',imp+'　·　'+finish+'　·　已完成 '+amount(t.complete)+' 项');
         one('#v-actions').hidden=false;
@@ -229,6 +291,23 @@
             ['自动运行',x.enabled?(x.paused?'暂停':o.released?'已启用':'小批核验'):'已关闭'],
             ['CLIP / WD',o.local?'本机离线':'暂停'],['Pixiv 元数据',o.online?'已启用':o.source?'仅缓存'+(x.provider_stop?' · '+label(x.provider_stop):''):'已暂停'],
             ['OpenAI 文本',o.paid && x.budget.verified?'按需':'等待对账'],['待补词与判定',amount(x.terms)]]);
+        const toggle=(id,on,a,b,disable=false)=>{
+            const btn=one(id), [action,title]=on?a:b;
+            btn.dataset.action=action;btn.textContent=title;btn.disabled=!x.enabled||disable;
+        };
+        toggle('#v-cloud',o.hydration,['cloud-off','停用按需下载'],['cloud-on','恢复按需下载'],!o.hydration&&!cloud.can_enable);
+        toggle('#v-online',o.online,['source-off','停用来源请求'],['source-on','恢复来源请求']);
+        one('#v-paid').disabled=!o.paid||!x.enabled;
+        facts(one('#v-hydration'),[
+            ['授权',!cloud.authorized?'尚未启用':!o.hydration?'已停用':!running?'已暂停':cloud.mode==='running'?'已启用':'小批核验'],
+            ['上次运行',ago(cloud.last_run)],['当前',label(x.progress.cloud_status)],
+            ['尝试 / 入库 / 失败',[cloud.attempts,cloud.success,cloud.failed].map(amount).join(' / ')],
+            ['24 小时预扣',(cloud.bytes/1e9).toFixed(3)+' / 32 GB'],
+            ['24 小时次数',amount(cloud.total)+' / 7,000'],
+            ['待核 / 未覆盖',amount(scan.needs_review)+' / '+amount(scan.unscanned)]]);
+        say('#v-hint',(reasons(cloud.reasons)||'本次扫描没有可派发的下载。')+
+            (x.progress.cloud_status==='space_reserve'?' 请先检查磁盘余量。':x.progress.cloud_status==='access_denied'?' 请核实 iCloud 访问权限。':' 暂时离线和达到限额会自动等待。'));
+        say('#v-bill-message',x.budget.verified?'费用证据有效。':'未启用计费。需项目账务负责人提供可核验的共享月账和有效余额。');
         const usd=n=>n===null?'未核实':'$'+(n/1000000).toFixed(4);
         const bill=el('dl');
         facts(bill,[['当月合计',x.budget.verified?usd(x.budget.months.beijing.gross):'未核实'],
@@ -236,7 +315,7 @@
         one('#v-budget').replaceChildren(bill);
         facts(one('#v-diagnostics'),[['部署',x.release],['云端占位',amount(x.progress.scan?.cloud)],['已去重',amount(t.duplicates)],
             ['非目标',amount(t.skipped)],['最早待办',ago(t.oldest)],['最近错误',x.progress.error||'无'],
-            ['近 24 小时净积压',amount(t.today_seen-t.today_imported)+' 项'],['模型候选','Luna / Sol / Astra']]);
+            ['近 24 小时净积压',amount(t.today_seen-t.today_imported)+' 项'],['模型候选',x.budget.candidates.join(' · ')],['选型预扣',usd(x.budget.trial)],['正式文本',o.paid&&x.budget.verified&&Object.keys(x.budget.routes||{}).length?Object.values(x.budget.routes).join(' · '):'未启用']]);
         if (x.progress.error) statusMessage('最近一次异常 · '+label(x.progress.error)+'。未受影响的部分仍可继续。');
     }
     async function list() {
@@ -256,6 +335,7 @@
         const fragment=document.createDocumentFragment();
         for (const v of data.items) {
             const row=el(v.media_id?'a':'div',undefined,'v-row');
+            row.dataset.slot=v.label;
             if (v.media_id) {
                 row.href='/media/'+v.media_id;
                 const img=el('img');img.loading='lazy';img.alt='';img.src='/api/media/'+v.media_id+'/thumbnail';
@@ -267,7 +347,10 @@
             info.append(el('small','发现 '+ago(v.first_seen)+(v.visible?'　可见 '+ago(v.visible):''),'v-muted'));
             const trace=el('details',undefined,'v-trace');
             trace.append(el('summary','进度详情'), el('small','离线 '+ago(v.local_at)+'　来源 '+ago(v.source_at)+'　完成 '+ago(v.complete_at)));
-            trace.onclick=e=>e.stopPropagation();
+            trace.onclick=e=>{
+                if(!e.target.closest('summary'))return;
+                e.preventDefault();e.stopPropagation();trace.open=!trace.open;
+            };
             info.append(trace);
             const lanes=el('div',undefined,'v-lanes');
             const progress=[['离线',v.stages.local],['来源',v.stages.source],['标签译名',v.stages.translation]];
@@ -282,7 +365,16 @@
             row.append(info,lanes);fragment.append(row);
         }
         if(!data.items.length) fragment.append(el('p',kind==='attention'?'没有需要处理的异常。':'当前筛选下还没有记录。','v-empty'));
+        const prev=JSON.parse(sessionStorage.getItem(backKey)||'null');
+        const retain=document.activeElement?.closest('.v-row')?.dataset.slot;
         container.replaceChildren(fragment);
+        if(prev?.where===location.pathname+location.search){
+            const target=all('#v-list .v-row').find(a=>a.dataset.slot===prev.slot)||all('#v-list a').find(a=>a.pathname===prev.focus);
+            requestAnimationFrame(()=>{
+                main.scrollTop=prev.y||0;target?.focus({preventScroll:true});
+                sessionStorage.removeItem(backKey);
+            });
+        }else if(retain) all('#v-list .v-row').find(a=>a.dataset.slot===retain)?.focus({preventScroll:true});
     }
     async function refresh(force=false) {
         if (busy || (!force && document.hidden)) return;
@@ -314,6 +406,7 @@
                 }
                 if (button.id==='v-next'||button.id==='v-prev') {
                     start=Math.max(0,start+(button.id==='v-next'?24:-24));
+                    history.replaceState(null,'','/daily?kind='+kind+'&start='+start);
                     await list();
                     one('#v-tabs').scrollIntoView({block:'center'});
                     return;
